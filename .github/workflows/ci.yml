@@ -52,6 +52,13 @@ jobs:
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            for d in "$HOME/.config/.android" "$HOME/.android"; do
+              mkdir -p "$d"
+              [ -f "$d/debug.keystore" ] || keytool -genkeypair -keystore "$d/debug.keystore" \
+                -storepass android -keypass android -alias androiddebugkey \
+                -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000 -noprompt
+            done
           fi
 
       - name: Test and build
