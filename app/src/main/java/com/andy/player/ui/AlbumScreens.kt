@@ -22,6 +22,7 @@ import com.andy.player.data.Playlist
 import com.andy.player.data.Song
 import com.andy.player.plugins.Album
 import com.andy.player.plugins.AudioQuality
+import com.andy.player.plugins.PluginJson
 
 val LocalAlbumOpener = staticCompositionLocalOf<(String, Album) -> Unit> { { _, _ -> } }
 
@@ -70,7 +71,7 @@ fun AlbumDetailScreen(root: AppViewModel, pluginId: String, initial: Album, back
             item { Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                 TextButton(onClick = { vm.allSongs { root.container.player.play(it) } }, enabled = !loading && songs.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("播放全部") }
                 TextButton(onClick = { vm.allSongs { adding = it } }, enabled = !loading && songs.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("添加全部到歌单") }
-                TextButton(onClick = { vm.allSongs { root.downloadAll(it) } }, enabled = !loading && songs.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("下载全部") }
+                TextButton(onClick = { vm.allSongs { root.downloadAll(it) } }, enabled = !loading && songs.isNotEmpty() && songs.none(PluginJson::isLive), modifier = Modifier.weight(1f)) { Text("下载全部") }
             } }
             error?.let { item { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) } }
             items(albums, key = { "album:${it.id}" }) { child -> AlbumRow(child) { open(pluginId, child) } }
@@ -107,6 +108,10 @@ fun AddSongsToPlaylistDialog(vm: AppViewModel, songs: List<Song>, dismiss: () ->
 
 @Composable
 fun QualityDialog(vm: AppViewModel, song: Song?, pluginId: String, preferenceOnly: Boolean = false, dismiss: () -> Unit) {
+    if (song?.let(PluginJson::isLive) == true) {
+        AlertDialog(onDismissRequest = dismiss, title = { Text("直播") }, text = { Text("直播电台不支持音质选择") }, confirmButton = { TextButton(onClick = dismiss) { Text("关闭") } })
+        return
+    }
     val known by vm.container.plugins.knownQualities.collectAsStateWithLifecycle()
     val preferred by vm.container.plugins.preferredQualities.collectAsStateWithLifecycle()
     var qualities by remember { mutableStateOf(known[pluginId].orEmpty()) }

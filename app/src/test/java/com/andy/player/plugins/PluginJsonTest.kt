@@ -5,6 +5,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PluginJsonTest {
+    @Test fun validatesLiveAndNestedCategoriesWhileKeepingLegacyCompatible() {
+        val live = PluginJson.song("radio", JsonParser.parseString("""{"id":"1","title":"FM","live":true}""").asJsonObject)
+        assertTrue(PluginJson.isLive(PluginJson.decodeSong(PluginJson.songJson(live))))
+        assertTrue(runCatching { PluginJson.song("radio", JsonParser.parseString("""{"id":"1","title":"FM","live":"yes"}""").asJsonObject) }.isFailure)
+        val cats = PluginJson.categories("""[{"id":"source","name":"来源","children":[{"id":"province","name":"北京"}]}]""")
+        assertEquals("province", cats.single().firstLeaf().id)
+        assertTrue(cats.single().contains("province"))
+        assertTrue(PluginJson.categories("""[{"id":"old","name":"推荐"}]""").single().children.isEmpty())
+        assertTrue(runCatching { PluginJson.categories("""[{"id":"a","name":"a","children":[{"id":"a","name":"duplicate"}]}]""") }.isFailure)
+    }
     @Test fun validatesVariableDeclarationsAndPlannedLoginMetadata() {
         val base = """{"id":"configurable","name":"插件","version":"1","type":"music","recommend":true,"search":true,"getMediaSource":true,"getUserInfo":true,"onConfigChanged":true,"userVariables":[{"key":"cookie","name":"Cookie","secret":true,"multiline":true}],"login":{"type":"webview","url":"https://example.com/login","cookieDomains":["example.com"]}}"""
         val meta = PluginJson.metadata(base)

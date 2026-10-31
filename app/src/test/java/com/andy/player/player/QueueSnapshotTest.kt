@@ -5,6 +5,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class QueueSnapshotTest {
+    @Test fun liveQueueKeepsItemAndModesButNeverRestoresElapsedPosition() {
+        val station = local.copy(id = "radio", isOnline = true, pluginId = "builtin.radio.cn", sourceJson = """{"id":"qt:339","title":"电台","live":true,"extra":{"source":"qt","stationId":"339"}}""")
+        val snapshot = QueueSnapshot(listOf(station, online), 0, 123456, true, listOf(1, 0), 2)
+        val restored = QueueSnapshot.decode(snapshot.encode())
+        assertEquals(0L, restored.positionMs)
+        assertEquals(station, restored.songs.first())
+        assertEquals(listOf(1, 0), restored.shuffleOrder)
+        assertEquals(2, restored.repeat)
+    }
     private val local = Song("local", "content://provider/file", "本地", "歌手", folderUri = "content://provider/tree", lastModified = 123)
     private val online = Song("plugin:demo:1", "https://andy.invalid/plugin/demo/1", "在线", "歌手", isOnline = true, pluginId = "demo", sourceJson = """{"id":"1","extra":{"key":"value"}}""")
     @Test fun roundTripsFullQueueAndModes() {

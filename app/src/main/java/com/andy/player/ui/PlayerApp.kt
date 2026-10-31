@@ -215,7 +215,7 @@ internal fun SongRow(song: Song, click: () -> Unit, longClick: () -> Unit, hit: 
         headlineContent = { Text(highlight(song.title, hit?.title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
             Column {
-                Text(highlight(song.artist, hit?.artist) + AnnotatedString(if (song.album.isBlank()) "" else " · ") + highlight(song.album, hit?.album), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(highlight(song.artist, hit?.artist) + AnnotatedString(if (PluginJson.isLive(song)) " · 直播" else "") + AnnotatedString(if (song.album.isBlank()) "" else " · ") + highlight(song.album, hit?.album), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (hit?.file != null) Text(highlight(song.fileName, hit.file), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
                 PluginJson.albumRef(song)?.let { album ->
                     val open = LocalAlbumOpener.current
@@ -250,8 +250,8 @@ internal fun SongActions(vm: AppViewModel, song: Song, playlistId: Long?, dismis
             TextButton(onClick = { vm.container.player.enqueue(song, next = true); vm.message.value = "将在下一首播放"; dismiss() }) { Text("下一首播放") }
             TextButton(onClick = { vm.container.player.enqueue(song); vm.message.value = "已加入队列"; dismiss() }) { Text("加入队列") }
             TextButton(onClick = { adding = true }) { Text("添加到歌单") }
-            if (song.isOnline) TextButton(onClick = { vm.downloadSong(song); dismiss() }) { Text("下载") }
-            if (song.pluginId != null && vm.container.plugins.supports(song.pluginId, "getQualities")) TextButton(onClick = { quality = true }) { Text("选择音质") }
+            if (song.isOnline && !PluginJson.isLive(song)) TextButton(onClick = { vm.downloadSong(song); dismiss() }) { Text("下载") }
+            if (song.pluginId != null && !PluginJson.isLive(song) && vm.container.plugins.supports(song.pluginId, "getQualities")) TextButton(onClick = { quality = true }) { Text("选择音质") }
             PluginJson.albumRef(song)?.let { album -> TextButton(onClick = { song.pluginId?.let { open(it, album) }; dismiss() }) { Text("打开专辑") } }
             if (playlistId != null) TextButton(onClick = { vm.removeFromPlaylist(playlistId, song); dismiss() }) { Text("从此歌单移除") }
         }

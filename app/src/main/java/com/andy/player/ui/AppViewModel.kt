@@ -54,7 +54,7 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
                         val cats = container.plugins.categories(id)
                         if (onlinePluginId.value == id) {
                             onlineCategories.value = cats
-                            if (cats.none { it.id == onlineCategory.value }) onlineCategory.value = cats.firstOrNull()?.id
+                            if (cats.none { it.contains(onlineCategory.value) }) onlineCategory.value = cats.firstOrNull()?.firstLeaf()?.id
                             loadOnline(reset = true)
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -123,7 +123,7 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
                 val categories = try { container.plugins.categories(id) }
                 catch (e: Exception) { if (onlinePluginId.value == id) onlineLoading.value = false; throw e }
                 if (onlinePluginId.value != id) return@action
-                onlineCategories.value = categories; onlineCategory.value = categories.firstOrNull()?.id
+                onlineCategories.value = categories; onlineCategory.value = categories.firstOrNull()?.firstLeaf()?.id
             }
             loadOnline(reset = true)
         }
@@ -167,6 +167,7 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
     fun downloadSong(song: Song) = downloadAll(listOf(song))
     fun downloadAll(songs: List<Song>) = action {
         if (songs.isEmpty()) return@action
+        require(songs.none(PluginJson::isLive)) { "直播电台不支持下载" }
         container.dao.upsert(songs.filter { it.isOnline })
         if (container.downloads.folder == null) { pendingDownloads = songs; downloadFolderRequest.value = songs.first() }
         else { songs.forEach { container.downloads.enqueue(it) }; message.value = "已加入 ${songs.size} 个下载任务，可在设置查看进度" }

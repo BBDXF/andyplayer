@@ -44,7 +44,7 @@ class PlaybackService : MediaSessionService() {
                     val order = shuffleOrder(player)
                     if (command.customAction == "andy.quality") {
                         val song = player.currentMediaItem?.toSong() ?: error("没有当前歌曲")
-                        require(song.id == args.getString("songId") && song.pluginId != null)
+                        require(song.id == args.getString("songId") && song.pluginId != null && !PluginJson.isLive(song))
                         val index = player.currentMediaItemIndex
                         val position = player.currentPosition.coerceAtLeast(0)
                         val updated = PluginJson.withQuality(song, args.getString("qualityId") ?: "highest")
@@ -69,7 +69,7 @@ class PlaybackService : MediaSessionService() {
         }).build()
         container.queueStore.load()?.let { saved ->
             if (saved.songs.isNotEmpty()) {
-                player.setMediaItems(saved.songs.map { it.toMediaItem() }, saved.index, saved.positionMs)
+                player.setMediaItems(saved.songs.map { it.toMediaItem() }, saved.index, if (PluginJson.isLive(saved.songs[saved.index])) C.TIME_UNSET else saved.positionMs)
                 player.setShuffleOrder(DefaultShuffleOrder(saved.shuffleOrder.toIntArray(), System.nanoTime()))
                 player.shuffleModeEnabled = saved.shuffle
                 player.repeatMode = saved.repeat
@@ -86,6 +86,7 @@ class PlaybackService : MediaSessionService() {
                     val order = shuffleOrder(player)
                     player.replaceMediaItem(player.currentMediaItemIndex, item)
                     player.setShuffleOrder(DefaultShuffleOrder(order.toIntArray(), System.nanoTime()))
+                    if (PluginJson.isLive(item.toSong())) player.seekToDefaultPosition()
                     if (player.playbackState == Player.STATE_IDLE) player.prepare()
                 }
             }
@@ -100,7 +101,7 @@ class PlaybackService : MediaSessionService() {
     private fun save(wait: Boolean = false) {
         val player = session?.player ?: return
         container.queueStore.save(QueueSnapshot((0 until player.mediaItemCount).map { player.getMediaItemAt(it).toSong() },
-            player.currentMediaItemIndex.coerceAtLeast(0), player.currentPosition.coerceAtLeast(0), player.shuffleModeEnabled, shuffleOrder(player), player.repeatMode), wait)
+            player.currentMediaItemIndex.coerceAtLeast(0), if (player.currentMediaItem?.toSong()?.let(PluginJson::isLive) == true) 0 else player.currentPosition.coerceAtLeast(0), player.shuffleModeEnabled, shuffleOrder(player), player.repeatMode), wait)
     }
     private fun shuffleOrder(player: Player): List<Int> {
         val timeline = player.currentTimeline

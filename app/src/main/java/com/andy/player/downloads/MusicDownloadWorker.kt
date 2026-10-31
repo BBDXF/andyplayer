@@ -25,6 +25,7 @@ class MusicDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
         var completed = false
         try {
             val song = container.dao.song(inputData.getString("songId") ?: error("下载缺少歌曲")) ?: error("歌曲已被移除")
+            require(!com.andy.player.plugins.PluginJson.isLive(song)) { "直播电台不支持下载" }
             setForeground(notification(song.title, 0))
             val resolved = container.plugins.resolve(song, container.plugins.preferredQuality(song.pluginId.orEmpty()) ?: "highest")
             val downloadTitle = song.title + if (resolved.preview) "（试听片段）" else ""

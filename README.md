@@ -25,6 +25,7 @@ Android 本地优先音乐播放器。界面为中文；最低 Android 8.0（API
 - **内置歌词**：网易云、QQ、酷我默认启用，设置可调优先级/启停；共享标题/多歌手/时长匹配，合并原文与翻译，支持「显示翻译」开关。[curl 实测记录](docs/NETEASE_LYRICS_LIVE_CHECK.md)。
 - **插件配置 / 手动认证**：插件声明变量生成详情表单，密码显示切换、保存/清除；Keystore AES-GCM 加密全部变量/头规则，实时 env 与配置变更钩子，日志和错误脱敏。按实际域名为 API/播放/下载注入头、Cookie 按键合并并防止跨域重定向泄露。配置不导出。
 - **登录分类**：手动 Bilibili/网易云 Cookie 后显示账号状态、我的收藏夹/本人合集、每日推荐/我的歌单。QQ 歌词有 Cookie 时先尝试登录搜索；网页登录仅保留禁用入口，尚未实现。[匿名每日推荐检查](docs/PLUGIN_AUTH_LIVE_CHECK.md)。
+- **国内电台**：内置蜻蜓、喜马拉雅、云听及 Radio Browser CN，来源/省份/分类两级 chips、搜索聚合、蜻蜓 HMAC-MD5 与云听动态签名/播放刷新、央广静态降级。直播显示徽标，无下载/音质/歌词/历史位置恢复。[curl 实测](docs/RADIO_LIVE_CHECK.md)。
 
 ## 架构
 
@@ -88,7 +89,7 @@ GRADLE_USER_HOME=/home/andy/ai_home/car_xfl/.local-build/vehicle-toolbox/gradle-
 ./gradlew :app:assembleDebug :app:testDebugUnitTest
 ```
 
-最新验证：**68 项测试全部通过，0 失败、0 错误、0 跳过**。手动配置阶段新增域名/Cookie/重定向、脱敏、fake SecretStore、env 登录分类和声明校验，保留原有 55 项；全部 JUnit/Rhino 测试不联网。设备 Keystore/JNI/UI 仍需实机验证，curl 检查另记于 docs。现有 platform-tools/license 警告不影响 APK/JVM 测试，本次未安装 SDK 包。
+最新验证：**79 项测试全部通过，0 失败、0 错误、0 跳过**。包括 HMAC RFC2202、蜻蜓/云听固定签名、电台映射/刷新/镜像/静态降级、分类 groups 与直播队列位置，以及原有配置/安全/歌词/搜索测试；所有 JUnit/Rhino 测试不联网。设备 Keystore/JNI/UI/Live edge 仍需实机验证，curl 实测另记于 docs。现有 platform-tools/license 警告不影响 APK/JVM 测试，本次未安装 SDK 包。
 
 本机首次下载 Rhino 时，项目内 Temurin 的信任库未识别当前 Maven TLS 证书链，曾使用 `-Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts` 指定已有系统 Java 信任库完成下载；没有关闭 TLS 校验或修改系统证书。依赖缓存后，上面的原构建命令已再次通过。此项为本机诊断参数，不是跨平台工程依赖。
 
@@ -105,6 +106,7 @@ GRADLE_USER_HOME=/home/andy/ai_home/car_xfl/.local-build/vehicle-toolbox/gradle-
 9. 当前歌曲点击播放器音质标签，选择音质或设为插件默认；设置页也可更改默认音质。未登录通常只显示公开可用音质。
 10. 在线选择网易云可切换单曲/专辑/歌单。来源自己的歌词优先，其余按歌词优先级查询；调优先级后可手动重新搜索，缓存不会自动删除。
 11. 设置 → 插件「配置 / 登录」，粘贴本人浏览器 Cookie 并保存；账号信息和个人分类会刷新，可选额外域名头规则。网页登录按钮暂不可用。Cookie 会过期，需手动更新，不要安装不可信插件。
+12. 在线 → 国内电台 → 选择来源和省份/分类，点击收听。搜索聚合蜻蜓/Radio Browser，也可找到此前浏览过的云听/喜马拉雅电台；「打开链接」可输入直播流 URL。关闭应用后恢复仍在直播默认位置，不从旧位置回放。
 
 ## 已知边界
 
@@ -118,6 +120,7 @@ GRADLE_USER_HOME=/home/andy/ai_home/car_xfl/.local-build/vehicle-toolbox/gradle-
 - 专辑批量操作会完整分页（上限 1000 页/约 2 万首），大型列表需等待；UP 合集目录本身不直接跨所有子合集批量下载。主媒体 URL 的 403/404 会尝试备用地址，不会任意重写 HLS 分段路径。
 - 网易云匿名可能仅标准音质、试听或空 URL；支持本人 Cookie，不解锁版权/VIP。QQ 匿名新搜索 req.code=2001，使用旧搜索，有 Cookie 时再尝试 musicu；酷我采用可用 openapi，后端可能改变。
 - Config 在磁盘上加密但可信插件可读取 env 明文；日志脱敏无法对抗恶意插件/任意变换，原有 storage 仍是明文，不要复制凭据到其中。清除本地配置不会撤销网站会话或擦掉正在播放的缓冲；Keystore 失效需清除重填。
+- 电台接口/站点可能失效或受地域限制，目录健康标志不保证音频。云听播放 key 的真实 TTL 未知，按播放时刷新处理；节目名是目录快照。Radio Browser 社区目录可能含视频/旧链接，部分 PLS/无扩展名流仍不兼容；不录制直播。
 - 歌词匹配为启发式，重名/版本差异仍可能误匹配；试听片段不保证与完整歌词起始偏移一致。具体短码可能需要网页 JS，建议使用完整链接。
 - GBK 修复是保守启发式，不是完整编码检测；某些自然西欧字符串仍可能误判。多歌手拆分可能拆开名称中本来包含的分隔符。
 - 没有实体设备/模拟器 UI 自动化测试；构建和 JVM 测试不能代替 SAF 提供程序、蓝牙耳机、锁屏通知和不同设备音频焦点的实机验证。

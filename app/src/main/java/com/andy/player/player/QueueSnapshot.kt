@@ -2,6 +2,7 @@ package com.andy.player.player
 
 import com.andy.player.data.Song
 import com.google.gson.Gson
+import com.andy.player.plugins.PluginJson
 
 data class QueueSnapshot(
     val songs: List<Song> = emptyList(), val index: Int = 0, val positionMs: Long = 0,
@@ -13,7 +14,7 @@ data class QueueSnapshot(
         val selected = retained.firstOrNull { it >= index } ?: retained.lastOrNull()
         val order = shuffleOrder.mapNotNull(mapping::get).distinct()
         return copy(songs = retained.map(songs::get), index = selected?.let { mapping[it] } ?: 0,
-            positionMs = if (selected == index) positionMs.coerceAtLeast(0) else 0,
+            positionMs = if (selected == index && !PluginJson.isLive(songs[selected])) positionMs.coerceAtLeast(0) else 0,
             shuffleOrder = order + retained.indices.filter { it !in order }, repeat = repeat.coerceIn(0, 2))
     }
     fun encode(): String = Gson().toJson(this)

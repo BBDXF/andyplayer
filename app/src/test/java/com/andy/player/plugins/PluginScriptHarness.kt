@@ -22,6 +22,9 @@ object PluginScriptHarness {
             ScriptableObject.putProperty(crypto, "md5", object : BaseFunction() {
                 override fun call(cx: Context, scope: Scriptable, thisObj: Scriptable, args: Array<out Any>): Any = HostCrypto.md5(Context.toString(args[0]))
             })
+            ScriptableObject.putProperty(crypto, "hmacMd5", object : BaseFunction() {
+                override fun call(cx: Context, scope: Scriptable, thisObj: Scriptable, args: Array<out Any>): Any = HostCrypto.hmacMd5(Context.toString(args[0]), Context.toString(args[1]))
+            })
             ScriptableObject.putProperty(scope, "crypto", crypto)
             context.evaluateString(scope, """
                 var logs=[],console={log:function(x){logs.push(String(x));},warn:function(x){logs.push(String(x));},error:function(x){logs.push(String(x));}};

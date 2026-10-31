@@ -42,6 +42,7 @@ fun OnlineScreen(vm: AppViewModel) {
     val section by vm.onlineSection.collectAsStateWithLifecycle()
     val searchType by vm.onlineSearchType.collectAsStateWithLifecycle()
     val currentPlugin = plugins.find { it.metadata.id == selectedId }
+    val categoryGroup = categories.find { it.contains(category) } ?: categories.firstOrNull()
     val sections = listOf("recommend" to "推荐", "search" to "搜索", "link" to "打开链接").filter { (key, _) ->
         val method = when (key) { "recommend" -> "recommend"; "search" -> "search"; else -> "resolveUrl" }
         currentPlugin?.metadata?.capabilities?.contains(method) == true
@@ -66,7 +67,7 @@ fun OnlineScreen(vm: AppViewModel) {
                 sections.forEach { (key, title) -> Tab(selected = section == key, onClick = { vm.onlineSection.value = key; vm.loadOnline(reset = true) }, text = { Text(title) }) }
             }
             if (section == "link") {
-                OutlinedTextField(linkText, { linkText = it }, label = { Text("视频、收藏夹或合集链接") }, placeholder = { Text("BV 号 / ml 收藏夹 / UP 合集 URL") }, modifier = Modifier.fillMaxWidth().padding(16.dp))
+                OutlinedTextField(linkText, { linkText = it }, label = { Text(if (selectedId == "builtin.radio.cn") "HTTP/HTTPS 直播流地址" else "分享链接") }, placeholder = { Text(if (selectedId == "builtin.radio.cn") "https://… .m3u8 / .mp3 / .aac" else "歌曲 / 专辑 / 收藏夹 / 合集 URL") }, modifier = Modifier.fillMaxWidth().padding(16.dp))
                 Button(onClick = { selectedId?.let { id -> vm.action {
                     linkBusy = true
                     try {
@@ -77,12 +78,17 @@ fun OnlineScreen(vm: AppViewModel) {
                 } } }, enabled = linkText.isNotBlank() && !linkBusy, modifier = Modifier.padding(horizontal = 16.dp)) { Text("打开链接") }
                 if (linkBusy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
             } else {
-                if (section == "recommend" && categories.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(categories, key = { it.id }) { entry -> FilterChip(selected = category == entry.id, onClick = { vm.onlineCategory.value = entry.id; vm.loadOnline(reset = true) }, label = { Text(entry.name) }) }
+                if (section == "recommend" && categories.isNotEmpty()) {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(categories, key = { it.id }) { entry -> FilterChip(selected = entry.contains(category), onClick = { vm.onlineCategory.value = entry.firstLeaf().id; vm.loadOnline(reset = true) }, label = { Text(entry.name) }) }
+                    }
+                    if (categoryGroup?.children?.isNotEmpty() == true) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(categoryGroup.children, key = { it.id }) { child -> FilterChip(selected = child.id == category, onClick = { vm.onlineCategory.value = child.id; vm.loadOnline(reset = true) }, label = { Text(child.name) }) }
+                    }
                 }
                 if (section == "search") {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(query, { vm.onlineQuery.value = it }, placeholder = { Text("搜索歌曲或专辑") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(query, { vm.onlineQuery.value = it }, placeholder = { Text(if (selectedId == "builtin.radio.cn") "搜索电台名称" else "搜索名称") }, singleLine = true, modifier = Modifier.weight(1f))
                         TextButton(onClick = { vm.loadOnline(reset = true) }, enabled = !loading && query.isNotBlank()) { Text("搜索") }
                     }
                     if (currentPlugin?.metadata?.searchTypes.orEmpty().size > 1) Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -160,7 +166,7 @@ fun PluginSettings(vm: AppViewModel, openDetail: (String) -> Unit = {}) {
                     TextButton(onClick = { vm.action { vm.container.plugins.moveLyrics(plugin.metadata.id, -1) } }, enabled = priority > 0) { Text("上移") }
                     TextButton(onClick = { vm.action { vm.container.plugins.moveLyrics(plugin.metadata.id, 1) } }, enabled = priority < lyricsPlugins.lastIndex) { Text("下移") }
                 }
-                if (plugin.metadata.type == "music") {
+                if (plugin.metadata.type == "music" && vm.container.plugins.supports(plugin.metadata.id, "getQualities")) {
                     var preferenceDialog by remember { mutableStateOf(false) }
                     val preferred by vm.container.plugins.preferredQualities.collectAsStateWithLifecycle()
                     val known by vm.container.plugins.knownQualities.collectAsStateWithLifecycle()

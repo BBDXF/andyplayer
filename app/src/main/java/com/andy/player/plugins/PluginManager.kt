@@ -226,9 +226,7 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
         _lyricsOrder.value = ids
     } }
     suspend fun categories(id: String): List<RecommendCategory> = if (!supports(id, "getRecommendCategories")) listOf(RecommendCategory("", "推荐")) else
-        JsonParser.parseString(invoke(id, "getRecommendCategories", emptyList())).asJsonArray.map {
-            PluginJson.gson.fromJson(it, RecommendCategory::class.java).also { category -> require(!category.id.isNullOrBlank() && !category.name.isNullOrBlank()) { "推荐分类缺少 id/name" } }
-        }
+        PluginJson.categories(invoke(id, "getRecommendCategories", emptyList()))
     suspend fun albumInfo(id: String, album: Album, page: Int) = PluginJson.albumPage(id, invoke(id, "getAlbumInfo", listOf(album, page)))
     suspend fun resolveUrl(id: String, text: String): ResolvedLink {
         val obj = JsonParser.parseString(invoke(id, "resolveUrl", listOf(text))).asJsonObject
@@ -307,6 +305,10 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
                 else PluginJson.gson.toJson(live[request.get("key").asString])
             })
             global.setProperty("__md5", JSCallFunction { args -> HostCrypto.md5(args[0].toString()) })
+            global.setProperty("__hmacMd5", JSCallFunction { args ->
+                val value = JsonParser.parseString(args[0].toString()).asJsonObject
+                PluginJson.gson.toJson(HostCrypto.hmacMd5(value.get("key").asString, value.get("message").asString))
+            })
             global.setProperty("__util", JSCallFunction { args ->
                 val value = JsonParser.parseString(args[0].toString()).asJsonObject
                 val text = value.get("text").asString
@@ -353,6 +355,10 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
         headers.forEach { (key, value) -> request.header(key, value) }
         if (obj.get("method").asString == "POST") request.post(obj.get("body")?.asString.orEmpty().toRequestBody((headers.entries.firstOrNull { it.key.equals("Content-Type", true) }?.value ?: "application/json; charset=utf-8").toMediaType()))
         val builder = scopedClient(id).newBuilder().callTimeout(12, TimeUnit.SECONDS)
+        obj.get("options")?.takeUnless { it.isJsonNull }?.asJsonObject?.get("timeoutMs")?.let {
+            val timeout = it.asLong.coerceIn(100, 12_000)
+            builder.callTimeout(timeout, TimeUnit.MILLISECONDS).connectTimeout(timeout, TimeUnit.MILLISECONDS).readTimeout(timeout, TimeUnit.MILLISECONDS)
+        }
         obj.get("options")?.takeUnless { it.isJsonNull }?.asJsonObject?.get("followRedirects")?.let {
             builder.followRedirects(it.asBoolean).followSslRedirects(it.asBoolean)
         }
@@ -367,7 +373,7 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
 
     companion object {
         private val DEFAULT_LYRICS_ORDER = listOf("builtin.lyrics.netease", "builtin.lyrics.qq", "builtin.lyrics.kuwo")
-        private val BUILTINS = listOf("builtin.bilibili" to "bilibili.js", "builtin.netease" to "netease.js",
+        private val BUILTINS = listOf("builtin.bilibili" to "bilibili.js", "builtin.netease" to "netease.js", "builtin.radio.cn" to "radio_cn.js",
             "builtin.lyrics.netease" to "lyrics_netease.js", "builtin.lyrics.qq" to "lyrics_qq.js", "builtin.lyrics.kuwo" to "lyrics_kuwo.js")
         private var nativeLoaded = false
         @Synchronized private fun loadNative() {
@@ -379,7 +385,7 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
         private val CAPABILITIES_SCRIPT = """['recommend','search','getRecommendCategories','getAlbumInfo','resolveUrl','getQualities','getMediaSource','getLyric','getUserInfo','onConfigChanged'].filter(function(k){return typeof plugin[k]==='function';})"""
         private val METADATA_SCRIPT = """JSON.stringify({id:plugin.id,name:plugin.name,version:plugin.version,author:plugin.author,type:plugin.type,searchTypes:plugin.searchTypes,userVariables:plugin.userVariables,login:plugin.login,recommend:typeof plugin.recommend==='function',search:typeof plugin.search==='function',getMediaSource:typeof plugin.getMediaSource==='function',getLyric:typeof plugin.getLyric==='function',getRecommendCategories:typeof plugin.getRecommendCategories==='function',getAlbumInfo:typeof plugin.getAlbumInfo==='function',resolveUrl:typeof plugin.resolveUrl==='function',getQualities:typeof plugin.getQualities==='function',getUserInfo:typeof plugin.getUserInfo==='function',onConfigChanged:typeof plugin.onConfigChanged==='function'})"""
         private val HOST_SCRIPT = """
-            globalThis.crypto = {md5:function(str){return __md5(String(str));}};
+            globalThis.crypto = {md5:function(str){return __md5(String(str));},hmacMd5:function(key,message){return JSON.parse(__hmacMd5(JSON.stringify({key:String(key),message:String(message)})));}};
             globalThis.env = {get:function(key){return JSON.parse(__env(JSON.stringify({method:'get',key:String(key)})));},getAll:function(){return JSON.parse(__env(JSON.stringify({method:'all'})));}};
             globalThis.util = {};
             ['base64Encode','base64Decode'].forEach(function(method){util[method]=function(text){return JSON.parse(__util(JSON.stringify({method:method,text:String(text)})));};});

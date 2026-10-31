@@ -48,12 +48,12 @@ fun MiniPlayer(vm: AppViewModel, open: () -> Unit) {
                     Icon(Icons.Default.Album, null, Modifier.size(36.dp))
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(current.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                        Text(current.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                        Text(current.artist + if (PluginJson.isLive(current)) " · 直播" else "", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                     }
                     IconButton(onClick = { vm.container.player.togglePlay() }) { Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "暂停" else "播放") }
                     IconButton(onClick = { vm.container.player.next() }) { Icon(Icons.Default.SkipNext, "下一首") }
                 }
-                LinearProgressIndicator(progress = { if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth().height(2.dp))
+                if (!PluginJson.isLive(current)) LinearProgressIndicator(progress = { if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth().height(2.dp))
             }
         }
     }
@@ -63,6 +63,7 @@ fun MiniPlayer(vm: AppViewModel, open: () -> Unit) {
 fun FullPlayerScreen(vm: AppViewModel, back: () -> Unit) {
     val player = vm.container.player
     val song by player.current.collectAsStateWithLifecycle()
+    val live = song?.let(PluginJson::isLive) == true
     val playing by player.isPlaying.collectAsStateWithLifecycle()
     val position by player.position.collectAsStateWithLifecycle()
     val duration by player.duration.collectAsStateWithLifecycle()
@@ -87,8 +88,8 @@ fun FullPlayerScreen(vm: AppViewModel, back: () -> Unit) {
     }
     Column(Modifier.fillMaxSize()) {
         TopAppBar(title = { Text("正在播放") }, navigationIcon = { IconButton(onClick = back) { Icon(Icons.Default.KeyboardArrowDown, "返回") } }, actions = {
-            TextButton(onClick = { showLyrics = !showLyrics }) { Text(if (showLyrics) "封面" else "歌词") }
-            IconButton(onClick = { lyricsVersion++; showLyrics = true }, enabled = !lyricSearching) { Icon(Icons.Default.Refresh, "重新搜索歌词") }
+            if (!live) TextButton(onClick = { showLyrics = !showLyrics }) { Text(if (showLyrics) "封面" else "歌词") }
+            if (!live) IconButton(onClick = { lyricsVersion++; showLyrics = true }, enabled = !lyricSearching) { Icon(Icons.Default.Refresh, "重新搜索歌词") }
             IconButton(onClick = { showQueue = true }) { Icon(Icons.AutoMirrored.Filled.QueueMusic, "播放队列") }
             IconButton(onClick = { menuSong = song }, enabled = song != null) { Icon(Icons.Default.MoreVert, "歌曲操作") }
         })
@@ -97,23 +98,27 @@ fun FullPlayerScreen(vm: AppViewModel, back: () -> Unit) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EmptyHint("还没有正在播放的歌曲") }
         } else {
             Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
-                if (showLyrics && lyricSearching) CircularProgressIndicator()
+                if (live) CoverArt(current)
+                else if (showLyrics && lyricSearching) CircularProgressIndicator()
                 else if (showLyrics) LyricsView(lyrics, position, showTranslation) { player.seek(it) }
                 else CoverArt(current)
             }
             Column(Modifier.padding(horizontal = 24.dp)) {
                 Text(current.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(current.artist + if (current.album.isBlank()) "" else " · ${current.album}", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (current.pluginId != null) TextButton(onClick = { showQuality = true }, enabled = vm.container.plugins.supports(current.pluginId, "getQualities"), contentPadding = PaddingValues(0.dp)) {
+                if (live) AssistChip(onClick = {}, label = { Text("直播") }, leadingIcon = { Icon(Icons.Default.Radio, null, Modifier.size(18.dp)) })
+                else if (current.pluginId != null) TextButton(onClick = { showQuality = true }, enabled = vm.container.plugins.supports(current.pluginId, "getQualities"), contentPadding = PaddingValues(0.dp)) {
                     Text("音质：${quality?.label ?: "解析中 / 默认"}" + if (preview) " · 仅试听片段" else "", style = MaterialTheme.typography.labelMedium)
                 }
                 Spacer(Modifier.height(16.dp))
+                if (!live) {
                 Slider(value = dragging ?: position.toFloat().coerceIn(0f, duration.coerceAtLeast(1).toFloat()), onValueChange = { dragging = it },
                     valueRange = 0f..duration.coerceAtLeast(1).toFloat(), enabled = duration > 0,
                     onValueChangeFinished = { dragging?.let { player.seek(it.toLong()) }; dragging = null })
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(formatTime(dragging?.toLong() ?: position), style = MaterialTheme.typography.labelSmall)
-                    Text(if (duration > 0) formatTime(duration) else "直播 / 未知", style = MaterialTheme.typography.labelSmall)
+                    Text(if (duration > 0) formatTime(duration) else "未知时长", style = MaterialTheme.typography.labelSmall)
+                }
                 }
                 Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                     IconToggleButton(checked = shuffle, onCheckedChange = { player.toggleShuffle() }) { Icon(Icons.Default.Shuffle, if (shuffle) "关闭随机播放" else "开启随机播放") }
@@ -126,7 +131,7 @@ fun FullPlayerScreen(vm: AppViewModel, back: () -> Unit) {
             }
         }
     }
-    if (showQuality) song?.let { current -> current.pluginId?.let { id -> QualityDialog(vm, current, id) { showQuality = false } } }
+    if (showQuality && !live) song?.let { current -> current.pluginId?.let { id -> QualityDialog(vm, current, id) { showQuality = false } } }
     if (showQueue) ModalBottomSheet(onDismissRequest = { showQueue = false }) {
         Text("播放队列 · ${queue.size} 首", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(24.dp))
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 480.dp)) {

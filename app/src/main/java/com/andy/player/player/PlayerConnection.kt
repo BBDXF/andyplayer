@@ -6,6 +6,7 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.C
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.session.SessionCommand
@@ -87,7 +88,8 @@ class PlayerConnection(context: Context) {
             val player = withTimeoutOrNull(15_000) { controller.filterNotNull().first() }
             if (player == null) { _error.value = "连接播放器超时，请重新打开应用"; return@launch }
             _error.value = null
-            player.setMediaItems(songs.map { it.toMediaItem() }, index.coerceIn(songs.indices), 0)
+            val selected = index.coerceIn(songs.indices)
+            player.setMediaItems(songs.map { it.toMediaItem() }, selected, if (PluginJson.isLive(songs[selected])) C.TIME_UNSET else 0)
             player.prepare()
             player.play()
         }
@@ -102,6 +104,7 @@ class PlayerConnection(context: Context) {
         }
     }
     fun changeQuality(song: Song, qualityId: String) {
+        if (PluginJson.isLive(song)) { _error.value = "直播不支持音质选择"; return }
         val updated = PluginJson.withQuality(song, qualityId)
         val player = controller.value ?: return
         if (player.currentMediaItem?.mediaId != song.id) { play(listOf(updated)); return }
@@ -118,8 +121,8 @@ class PlayerConnection(context: Context) {
     }
     fun togglePlay() { controller.value?.let { if (it.isPlaying) it.pause() else { if (it.playbackState == Player.STATE_IDLE) it.prepare(); it.play() } } }
     fun next() { controller.value?.seekToNextMediaItem() }
-    fun previous() { controller.value?.let { if (it.currentPosition > 3000) it.seekTo(0) else it.seekToPreviousMediaItem() } }
-    fun seek(positionMs: Long) { controller.value?.seekTo(positionMs.coerceAtLeast(0)) }
+    fun previous() { controller.value?.let { if (it.currentMediaItem?.toSong()?.let(PluginJson::isLive) != true && it.currentPosition > 3000) it.seekTo(0) else it.seekToPreviousMediaItem() } }
+    fun seek(positionMs: Long) { controller.value?.let { if (it.currentMediaItem?.toSong()?.let(PluginJson::isLive) != true) it.seekTo(positionMs.coerceAtLeast(0)) } }
     fun select(index: Int) {
         controller.value?.let {
             if (index !in 0 until it.mediaItemCount) return

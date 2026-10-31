@@ -354,3 +354,52 @@ plugin.login = {type:'webview',url:'https://music.163.com/',cookieDomains:['musi
 ```
 
 只验证/保存此声明，host **忽略它，不加载 URL、不创建 WebView、不采集 Cookie**。UI 显示禁用的「网页登录（即将支持）」。未来可在用户确认后按 cookieDomains 捕获并写入同一个 SecretStore；本阶段只支持手动粘贴，不续期 Cookie，不登录未知域。
+
+## FM / live 与两级推荐分类
+
+### HMAC-MD5 主机工具
+
+```js
+crypto.hmacMd5('Jefe','what do ya want for nothing?');
+// 750c783e6ab0b503eaa86e310a5db738（RFC2202）
+```
+
+key/message 都使用 UTF-8 字节，返回小写 32 位十六进制。不是 MD5(message+key)，可用于蜻蜓公开流签名；HMAC-MD5 不作为新安全协议的推荐算法。
+
+### live 歌曲字段
+
+```js
+{id:'qt:339',title:'北京新闻广播',artist:'蜻蜓 · 北京',artwork:'https://...',
+ album:'当前节目',duration:0,live:true,extra:{source:'qt',stationId:'339'}}
+```
+
+live 可省略/默认为 false，只接受布尔值。完整来源 JSON 保存此字段，不需要破坏性 Room 迁移。host 对 live 项隐藏下载/音质菜单，并在 controller、服务自定义音质命令和下载 worker 再次防御；不读取本地/缓存/插件歌词。播放器显示「直播」徽标，不显示 seek/duration，迷你播放器也不显示进度。
+
+持久队列仍保存直播项目、索引、随机实际顺序和循环，但直播当前项的位置归零；恢复使用 Media3 TIME_UNSET/默认 Live position 而非历史位置。已缓冲直播暂停后重连重新解析，并跳到默认 live edge。持续流没有 EOF 不等同于故障；不能把直播当完整文件离线下载。
+
+### 推荐分类 groups（兼容旧列表）
+
+```js
+getRecommendCategories() // ->
+[
+ {id:'source.qt',name:'蜻蜓FM',children:[{id:'qt:cid:442',name:'音乐台'},{id:'qt:cid:3',name:'北京'}]},
+ {id:'source.yt',name:'云听',children:[{id:'yt:province:0',name:'国家台'}]}
+]
+```
+
+最多两级，id 全树唯一、name 非空，每组最多 200 子项；旧 `{id,name}` 列表无变化。在线页用「来源 → 分类/省份」两级 chips，选择分组默认首个叶子；recommend(page, categoryId) 收到叶子 id，不把 group id 当 API 请求参数。
+
+多源目录可能部分不可达，新增可选 `http.get(url,headers,{timeoutMs:2000})`：请求总超时/连接/读取限制在 100–12000 ms，默认仍为 12 秒，整个插件调用仍受 15 秒限制。国内电台目录各请求约 2 秒、站点列表约 2.5 秒，以便失败后能在期限内返回静态分类/镜像降级。
+
+### 内置国内电台 builtin.radio.cn
+
+自动安装/资源更新，可禁用不可删除，searchTypes 只为 song，没有音质/歌词函数。来源如下：
+
+- **蜻蜓**：regions 与 channel categories；省份/分类 id 都调用 `/categories/{id}/channels`，不是 GB/T 省份代码。列表分页 30、使用 Data.total，Success 必须为 ok；搜索包含 channel_live。getMediaSource 动态生成 `/live/{id}/64k.mp3`，ts 为当前 Unix 秒+3600 的小写 hex，message=`app_id=web&path=`+encodeURIComponent(path)+`&ts=`+ts，用 `Lwrpu$K5oP` 的 HMAC-MD5，主 lhttp.qtfm.cn / 备用 lhttp.qingting.fm。只保存 stationId，不永久保存签名 URL。
+- **喜马拉雅**：homepage categories、national/network/category/province，分页 30，ret=0；打包 31 省份 GB/T 2260 代码。保存返回 playUrl（不要根据 stationId 编造地址），HTTP 升级 HTTPS，依次 aac64→ts64→aac24→ts24；搜索只过滤浏览过的本地缓存。
+- **云听**：appProvince/appCategory/appBroadcast；provinceCode=0 是国家台而非所有省份。签名为排序原始 k=v 后拼接 timestamp（毫秒）及公开 key，MD5 大写；设备/platform/sign 头按研究协议。浏览列表缓存 5 分钟，getMediaSource 强制刷新省份/分类列表按 contentId 找台；刷新失败最多使用尚未过期的短缓存，中国之声/经济之声可降级官方 ngcdn 静态 HLS。不会合成播放 key/time。
+- **Radio Browser CN**：de1/fi1/nl1 镜像失败重试，UA AndyPlayer/1.0，countrycode=CN/hidebroken/clickcount 分页 30。过滤空名、空地址和明确视频 codec，使用 url_resolved/url；播放时尝试目录的 url lookup（失败保留原地址），hls 标志帮助无扩展名的 HLS。目录仍可能过时/误分类，不保证每个流可播放。
+- 搜索合并蜻蜓远端、Radio Browser name 搜索，以及已浏览的云听/喜马拉雅缓存；不会假装提供未验证的喜马拉雅远端搜索。缓存最多约 500 项，节目名来自目录快照，非持续节目轮询。
+- resolveUrl 接受 HTTP/HTTPS 流地址，返回 live 歌曲；不能刷新用户手输的未知来源签名地址，过期时需换链接。某些社区 PLS/无扩展名播放列表或备用地址跨容器可能仍失败。
+
+逐接口与流的本次 curl 结果见 [RADIO_LIVE_CHECK.md](RADIO_LIVE_CHECK.md)。Rhino 的签名/映射/缓存刷新/镜像/静态降级、Live 队列测试不联网。

@@ -16,7 +16,10 @@ data class PluginPage(val items: List<Song>, val hasMore: Boolean, val albums: L
 data class Album(val id: String, val title: String, val artist: String = "", val artwork: String? = null, val description: String = "", val count: Int = 0, val extra: com.google.gson.JsonElement? = null)
 data class AlbumPage(val album: Album, val items: List<Song>, val hasMore: Boolean, val albums: List<Album> = emptyList())
 data class AlbumSearchPage(val items: List<Album>, val hasMore: Boolean)
-data class RecommendCategory(val id: String, val name: String)
+data class RecommendCategory(val id: String, val name: String, val children: List<RecommendCategory> = emptyList()) {
+    fun firstLeaf(): RecommendCategory = children.firstOrNull()?.firstLeaf() ?: this
+    fun contains(id: String?): Boolean = this.id == id || children.any { it.contains(id) }
+}
 data class AudioQuality(val id: String, val label: String)
 data class ResolvedLink(val kind: String, val song: Song? = null, val album: Album? = null)
 data class MediaSourceResult(val url: String, val headers: Map<String, String> = emptyMap(), val quality: AudioQuality? = null, val backupUrls: List<String> = emptyList(), val preview: Boolean = false, val mime: String? = null)
@@ -68,6 +71,7 @@ object PluginJson {
         val remoteId = text("id")
         require(remoteId.isNotBlank() && text("title").isNotBlank()) { "歌曲缺少 id 或 title" }
         require(remoteId.length <= 500 && text("title").length <= 500) { "歌曲 id/title 过长" }
+        require(value.get("live")?.let { it.isJsonNull || (it.isJsonPrimitive && it.asJsonPrimitive.isBoolean) } != false) { "live 必须是布尔值" }
         val json = value.toString()
         // Stable identity is separate from a potentially expiring media URL.
         val id = "plugin:$pluginId:${Base64.getUrlEncoder().withoutPadding().encodeToString(remoteId.toByteArray(Charsets.UTF_8))}"
@@ -106,6 +110,21 @@ object PluginJson {
     fun songJson(song: Song): String = gson.toJson(song)
     fun decodeSong(json: String): Song = gson.fromJson(json, Song::class.java)
     fun artwork(song: Song): String? = runCatching { JsonParser.parseString(song.sourceJson).asJsonObject.get("artwork")?.asString }.getOrNull()
+    fun isLive(song: Song): Boolean = runCatching { JsonParser.parseString(song.sourceJson).asJsonObject.get("live")?.asBoolean ?: false }.getOrDefault(false)
+    fun categories(json: String): List<RecommendCategory> {
+        val ids = mutableSetOf<String>()
+        fun parse(value: com.google.gson.JsonElement, depth: Int): RecommendCategory {
+            require(depth <= 2) { "推荐分类最多两级" }
+            val obj = value.asJsonObject
+            val id = obj.get("id")?.asString ?: error("分类缺少 id")
+            val name = obj.get("name")?.asString ?: error("分类缺少 name")
+            require(id.isNotBlank() && name.isNotBlank() && ids.add(id)) { "分类 id/name 无效或 id 重复" }
+            val children = obj.get("children")?.takeUnless { it.isJsonNull }?.asJsonArray?.map { parse(it, depth + 1) }.orEmpty()
+            require(children.size <= 200) { "子分类超过 200 个" }
+            return RecommendCategory(id, name, children)
+        }
+        return JsonParser.parseString(json).asJsonArray.map { parse(it, 1) }.also { require(it.size <= 200) { "分类过多" } }
+    }
     fun album(value: com.google.gson.JsonElement): Album {
         val result = gson.fromJson(value, Album::class.java)
         require(!result.id.isNullOrBlank() && !result.title.isNullOrBlank()) { "专辑缺少 id/title" }

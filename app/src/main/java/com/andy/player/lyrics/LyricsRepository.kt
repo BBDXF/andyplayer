@@ -15,6 +15,7 @@ import java.security.MessageDigest
 class LyricsRepository(private val context: Context, private val plugins: PluginManager) {
     private val cache = File(context.filesDir, "lyrics_cache").apply { mkdirs() }
     suspend fun load(song: Song, force: Boolean = false): List<LrcLine> = withContext(Dispatchers.IO) {
+        if (com.andy.player.plugins.PluginJson.isLive(song)) return@withContext emptyList()
         if (!force) {
             val local = loadLocal(song)
             if (local.isNotEmpty()) return@withContext local
