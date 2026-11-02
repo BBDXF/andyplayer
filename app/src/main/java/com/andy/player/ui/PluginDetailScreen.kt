@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -65,37 +64,41 @@ fun PluginDetailScreen(vm: AppViewModel, id: String, back: () -> Unit) {
         if (!failedLoad) refreshInfo()
     }
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text(plugin?.metadata?.name ?: "插件配置") }, navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } })
+        ScreenHeader(plugin?.metadata?.name ?: "插件配置", onBack = back)
         if (busy || !ready || infoLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (plugin == null) EmptyHint("插件不存在或正在初始化")
         else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
-                ListItem(headlineContent = { Text(if (!plugin.enabled) "插件已禁用" else if (!vm.container.plugins.supports(id, "getUserInfo")) "此插件未提供账户状态" else if (infoLoading) "查询登录状态…" else info?.name ?: "未登录") },
-                    supportingContent = { Text(if (info?.vip == true) "VIP / 大会员" else "当前仅支持手动粘贴 Cookie，不会自动续期") },
-                    leadingContent = { Artwork(info?.avatar, "用户头像", Modifier.size(48.dp)) }, trailingContent = {
+                SettingsGroup("账户", hint = "配置在 Android Keystore AES-GCM 下加密保存。仅安装可信插件；插件可读取自己配置。") {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Artwork(info?.avatar, "用户头像", Modifier.size(52.dp), seed = info?.name ?: plugin.metadata.name, shape = androidx.compose.foundation.shape.CircleShape)
+                        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                            Text(if (!plugin.enabled) "插件已禁用" else if (!vm.container.plugins.supports(id, "getUserInfo")) "此插件未提供账户状态" else if (infoLoading) "查询登录状态…" else info?.name ?: "未登录", style = MaterialTheme.typography.titleMedium)
+                            Text(if (info?.vip == true) "VIP / 大会员" else "当前仅支持手动粘贴 Cookie，不会自动续期", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         IconButton(onClick = { scope.launch { refreshInfo() } }, enabled = !infoLoading && plugin.enabled) { Icon(Icons.Default.Refresh, "刷新登录状态") }
-                    })
-                Text("配置在 Android Keystore AES-GCM 下加密保存。仅安装可信插件；插件可读取自己配置。", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp))
-                status?.let { Text(it, color = if (failedLoad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 16.dp)) }
+                    }
+                }
+                status?.let { Text(it, color = if (failedLoad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) }
             }
             item {
-                Text("用户变量", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(16.dp))
-                if (plugin.metadata.userVariables.isEmpty()) Text("此插件没有声明用户变量，可使用下方域名请求头规则。", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
-                plugin.metadata.userVariables.forEach { variable -> key(variable.key) {
-                    ConfigInput(values[variable.key].orEmpty(), { values = values + (variable.key to it) }, variable.name, variable.secret, variable.multiline, enabled = ready && !busy && !failedLoad)
-                    variable.hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp)) }
-                } }
+                SettingsGroup("用户变量", hint = if (plugin.metadata.userVariables.isEmpty()) "此插件没有声明用户变量，可使用下方域名请求头规则。" else null) {
+                    plugin.metadata.userVariables.forEach { variable -> key(variable.key) {
+                        ConfigInput(values[variable.key].orEmpty(), { values = values + (variable.key to it) }, variable.name, variable.secret, variable.multiline, enabled = ready && !busy && !failedLoad)
+                        variable.hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp)) }
+                    } }
+                }
             }
             item {
-                Text("自定义请求头", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(16.dp))
-                Text("仅发送到匹配域名。*.example.com 只匹配子域，根域需单独规则。后面的规则优先，Cookie 按键合并。", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
+                SectionTitle("自定义请求头")
+                Text("仅发送到匹配域名。*.example.com 只匹配子域，根域需单独规则。后面的规则优先，Cookie 按键合并。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
             }
             rules.forEachIndexed { index, rule -> item {
-                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                     Column {
                         Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("规则 ${index + 1}", Modifier.weight(1f))
-                            IconButton(onClick = { rules = rules.filterIndexed { at, _ -> at != index } }, enabled = !busy) { Icon(Icons.Default.DeleteOutline, "删除请求头规则") }
+                            IconButton(onClick = { rules = rules.filterIndexed { at, _ -> at != index } }, enabled = !busy) { Icon(AppIcons.DeleteOutline, "删除请求头规则") }
                         }
                         ConfigInput(rule.domainPattern, { text -> rules = rules.mapIndexed { at, old -> if (at == index) old.copy(domainPattern = text) else old } }, "域名：music.163.com / *.bilibili.com", false, false, ready && !busy && !failedLoad)
                         ConfigInput(rule.headerName, { text -> rules = rules.mapIndexed { at, old -> if (at == index) old.copy(headerName = text) else old } }, "请求头：Cookie / Authorization", false, false, ready && !busy && !failedLoad)
@@ -119,7 +122,7 @@ fun PluginDetailScreen(vm: AppViewModel, id: String, back: () -> Unit) {
                     OutlinedButton(onClick = { clearDialog = true }, enabled = !busy) { Text("清除配置") }
                 }
                 if (plugin.metadata.login != null) OutlinedButton(onClick = {}, enabled = false, modifier = Modifier.padding(horizontal = 16.dp)) { Text("网页登录（即将支持）") }
-                Text("所有变量与请求头均不导出；退出页面会丢弃未保存的编辑。清除后，已缓冲音频可能仍可播放，后续请求会使用新配置。", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp))
+                Text("所有变量与请求头均不导出；退出页面会丢弃未保存的编辑。清除后，已缓冲音频可能仍可播放，后续请求会使用新配置。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))
             }
         }
     }
@@ -141,6 +144,6 @@ private fun ConfigInput(value: String, changed: (String) -> Unit, label: String,
     OutlinedTextField(value, changed, label = { Text(label) }, enabled = enabled, singleLine = !multiline, minLines = if (multiline) 2 else 1, maxLines = if (multiline) 5 else 1,
         visualTransformation = if (secret && !visible) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text),
-        trailingIcon = { if (secret) IconButton(onClick = { visible = !visible }) { Icon(if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility, if (visible) "隐藏内容" else "显示内容") } },
+        trailingIcon = { if (secret) IconButton(onClick = { visible = !visible }) { Icon(if (visible) AppIcons.VisibilityOff else AppIcons.Visibility, if (visible) "隐藏内容" else "显示内容") } },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
 }

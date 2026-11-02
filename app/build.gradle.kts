@@ -31,7 +31,9 @@ android {
     }
     buildTypes {
         getByName("release") {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("release")
         }
     }
@@ -54,7 +56,7 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.preview)
     implementation(libs.compose.material3)
-    implementation(libs.compose.icons)
+    implementation(libs.compose.icons.core)
     debugImplementation(libs.compose.tooling)
     implementation(libs.navigation)
     implementation(libs.room.runtime)

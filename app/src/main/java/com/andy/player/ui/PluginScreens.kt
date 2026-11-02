@@ -11,6 +11,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextOverflow
 import com.andy.player.plugins.Album
@@ -55,19 +57,19 @@ fun OnlineScreen(vm: AppViewModel) {
         if (plugins.none { it.metadata.id == selectedId }) vm.selectOnlinePlugin(plugins.firstOrNull()?.metadata?.id)
     }
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text("在线音乐") })
+        ScreenHeader("在线音乐")
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(plugins.sortedByDescending { it.builtin }, key = { it.metadata.id }) { plugin ->
-                FilterChip(selected = selectedId == plugin.metadata.id, onClick = { vm.selectOnlinePlugin(plugin.metadata.id) }, label = { Text(plugin.metadata.name) })
+                PillChip(plugin.metadata.name, selectedId == plugin.metadata.id, { vm.selectOnlinePlugin(plugin.metadata.id) })
             }
         }
         if (plugins.isEmpty()) EmptyHint("没有已启用的音乐插件，请到设置导入或安装示例插件")
         else {
-            if (sections.isNotEmpty()) TabRow(selectedTabIndex = sections.indexOfFirst { it.first == section }.coerceAtLeast(0)) {
-                sections.forEach { (key, title) -> Tab(selected = section == key, onClick = { vm.onlineSection.value = key; vm.loadOnline(reset = true) }, text = { Text(title) }) }
-            }
+            if (sections.isNotEmpty()) PillTabs(sections.map { it.second }, sections.indexOfFirst { it.first == section }.coerceAtLeast(0), { i ->
+                vm.onlineSection.value = sections[i].first; vm.loadOnline(reset = true)
+            })
             if (section == "link") {
-                OutlinedTextField(linkText, { linkText = it }, label = { Text(if (selectedId == "builtin.radio.cn") "HTTP/HTTPS 直播流地址" else "分享链接") }, placeholder = { Text(if (selectedId == "builtin.radio.cn") "https://… .m3u8 / .mp3 / .aac" else "歌曲 / 专辑 / 收藏夹 / 合集 URL") }, modifier = Modifier.fillMaxWidth().padding(16.dp))
+                OutlinedTextField(linkText, { linkText = it }, label = { Text(if (selectedId == "builtin.radio.cn") "HTTP/HTTPS 直播流地址" else "分享链接") }, placeholder = { Text(if (selectedId == "builtin.radio.cn") "https://… .m3u8 / .mp3 / .aac" else "歌曲 / 专辑 / 收藏夹 / 合集 URL") }, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().padding(16.dp))
                 Button(onClick = { selectedId?.let { id -> vm.action {
                     linkBusy = true
                     try {
@@ -78,34 +80,43 @@ fun OnlineScreen(vm: AppViewModel) {
                 } } }, enabled = linkText.isNotBlank() && !linkBusy, modifier = Modifier.padding(horizontal = 16.dp)) { Text("打开链接") }
                 if (linkBusy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
             } else {
-                if (section == "recommend" && categories.isNotEmpty()) {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(categories, key = { it.id }) { entry -> FilterChip(selected = entry.contains(category), onClick = { vm.onlineCategory.value = entry.firstLeaf().id; vm.loadOnline(reset = true) }, label = { Text(entry.name) }) }
+                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 12.dp)) {
+                    if (section == "recommend" && categories.isNotEmpty()) {
+                        item { LazyRow(Modifier.padding(top = 4.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(categories, key = { it.id }) { entry -> PillChip(entry.name, entry.contains(category), { vm.onlineCategory.value = entry.firstLeaf().id; vm.loadOnline(reset = true) }) }
+                        } }
+                        if (categoryGroup?.children?.isNotEmpty() == true) item { LazyRow(Modifier.padding(top = 8.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(categoryGroup.children, key = { it.id }) { child -> PillChip(child.name, child.id == category, { vm.onlineCategory.value = child.id; vm.loadOnline(reset = true) }) }
+                        } }
                     }
-                    if (categoryGroup?.children?.isNotEmpty() == true) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(categoryGroup.children, key = { it.id }) { child -> FilterChip(selected = child.id == category, onClick = { vm.onlineCategory.value = child.id; vm.loadOnline(reset = true) }, label = { Text(child.name) }) }
+                    if (section == "search") {
+                        item { Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            TextField(query, { vm.onlineQuery.value = it }, placeholder = { Text(if (selectedId == "builtin.radio.cn") "搜索电台名称" else "搜索名称") }, singleLine = true, shape = CircleShape,
+                                leadingIcon = { Icon(Icons.Default.Search, null) },
+                                colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                                modifier = Modifier.weight(1f))
+                            TextButton(onClick = { vm.loadOnline(reset = true) }, enabled = !loading && query.isNotBlank()) { Text("搜索") }
+                        } }
+                        if (currentPlugin?.metadata?.searchTypes.orEmpty().size > 1) item { Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            currentPlugin?.metadata?.searchTypes.orEmpty().forEach { key ->
+                                val title = when (key) { "playlist" -> "歌单"; "album" -> "专辑"; else -> "单曲" }
+                                PillChip(title, searchType == key, { vm.onlineSearchType.value = key; vm.loadOnline(reset = true) })
+                            }
+                        } }
                     }
-                }
-                if (section == "search") {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(query, { vm.onlineQuery.value = it }, placeholder = { Text(if (selectedId == "builtin.radio.cn") "搜索电台名称" else "搜索名称") }, singleLine = true, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { vm.loadOnline(reset = true) }, enabled = !loading && query.isNotBlank()) { Text("搜索") }
-                    }
-                    if (currentPlugin?.metadata?.searchTypes.orEmpty().size > 1) Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        currentPlugin?.metadata?.searchTypes.orEmpty().forEach { key ->
-                            val title = when (key) { "playlist" -> "歌单"; "album" -> "专辑"; else -> "单曲" }
-                            FilterChip(selected = searchType == key, onClick = { vm.onlineSearchType.value = key; vm.loadOnline(reset = true) }, label = { Text(title) })
-                        }
-                    }
-                }
-                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
-                LazyColumn(Modifier.fillMaxSize()) {
                     if (!loading && songs.isEmpty() && albums.isEmpty()) item { EmptyHint(if (query.isBlank() && section == "search") "输入关键词开始搜索；专辑搜索支持 UP 主页 URL / mid:数字" else "暂无结果，可刷新或选择其他插件") }
-                    items(albums, key = { "album:${it.id}" }) { album -> AlbumRow(album) { selectedId?.let { opener(it, album) } } }
+                    if (albums.isNotEmpty() && section == "recommend") {
+                        item { SectionTitle("推荐歌单 / 专辑") }
+                        item { LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            items(albums, key = { "album:${it.id}" }) { album -> AlbumCard(album, { selectedId?.let { opener(it, album) } }) }
+                        } }
+                        if (songs.isNotEmpty()) item { SectionTitle("推荐歌曲") }
+                    } else items(albums, key = { "album:${it.id}" }) { album -> AlbumRow(album) { selectedId?.let { opener(it, album) } } }
                     items(songs, key = { it.id }) { song -> SongRow(song, { vm.container.player.play(songs, songs.indexOf(song)) }, { selected = song }) }
-                    item { Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) {
-                        if (hasMore) TextButton(onClick = { vm.loadOnline() }, enabled = !loading) { Text("加载更多") }
-                        else if (songs.isNotEmpty() || albums.isNotEmpty()) Text("已显示全部结果", style = MaterialTheme.typography.labelSmall)
+                    item { Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        if (hasMore) FilledTonalButton(onClick = { vm.loadOnline() }, enabled = !loading) { Text("加载更多") }
+                        else if (songs.isNotEmpty() || albums.isNotEmpty()) Text("已显示全部结果", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (!hasMore && section == "recommend") TextButton(onClick = { vm.loadOnline(reset = true) }, enabled = !loading) { Text("刷新") }
                     } }
                 }
@@ -140,56 +151,42 @@ fun PluginSettings(vm: AppViewModel, openDetail: (String) -> Unit = {}) {
         } }
     }
     Column(Modifier.fillMaxWidth()) {
-        Text("插件与下载", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(16.dp))
-        Text("插件可访问网络并执行 JavaScript，仅导入可信来源。", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
-        Row(Modifier.padding(horizontal = 8.dp)) {
-            TextButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !busy) { Text("导入 .js 插件") }
-            TextButton(onClick = { vm.action { busy = true; try { vm.container.plugins.installSamples(); vm.message.value = "示例插件已安装" } finally { busy = false } } }, enabled = !busy) { Text("安装示例插件") }
+        SettingsGroup("插件", hint = "插件可访问网络并执行 JavaScript，仅导入可信来源。") {
+            SettingsRow("导入 .js 插件", icon = AppIcons.UploadFile, enabled = !busy, onClick = { picker.launch(arrayOf("*/*")) })
+            SettingsDivider()
+            SettingsRow("安装示例插件", icon = AppIcons.Extension, enabled = !busy, onClick = { vm.action { busy = true; try { vm.container.plugins.installSamples(); vm.message.value = "示例插件已安装" } finally { busy = false } } })
+            SettingsDivider()
+            SettingsRow("全部插件日志", subtitle = "含导入失败记录", icon = AppIcons.Description, onClick = { viewed = "*" })
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
         }
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        TextButton(onClick = { viewed = "*" }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("全部插件日志（含导入失败）") }
-        ListItem(headlineContent = { Text("显示翻译") }, supportingContent = { Text("译文在原文下方显示；关闭不影响歌词缓存") }, trailingContent = { Switch(showTranslation, { vm.container.lyricsSettings.setShowTranslation(it) }) })
-        (plugins.filter { it.metadata.type != "lyrics" } + lyricsPlugins).forEach { plugin -> key(plugin.metadata.id) {
-            val priority = lyricsPlugins.indexOfFirst { it.metadata.id == plugin.metadata.id }
-            if (priority == 0) {
-                Text("歌词优先级", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(16.dp))
-                Text("在线来源自己的歌词优先；其余按以下顺序查找。调整后可在播放器重新搜索歌词。", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
+        val musicPlugins = plugins.filter { it.metadata.type != "lyrics" }
+        if (musicPlugins.isNotEmpty()) SettingsGroup("音乐来源") { musicPlugins.forEachIndexed { i, plugin -> key(plugin.metadata.id) {
+            if (i > 0) SettingsDivider()
+            PluginBlock(vm, plugin, -1, lyricsPlugins, openDetail, { viewed = it }, { deleting = it })
+        } } }
+        if (lyricsPlugins.isNotEmpty()) SettingsGroup("歌词", hint = "在线来源自己的歌词优先；其余按以下顺序查找。调整后可在播放器重新搜索歌词。") {
+            SettingsRow("显示翻译", subtitle = "译文在原文下方显示；关闭不影响歌词缓存", icon = AppIcons.Translate, trailing = { Switch(showTranslation, { vm.container.lyricsSettings.setShowTranslation(it) }) })
+            lyricsPlugins.forEachIndexed { i, plugin -> key(plugin.metadata.id) {
+                SettingsDivider()
+                PluginBlock(vm, plugin, i, lyricsPlugins, openDetail, { viewed = it }, { deleting = it })
+            } }
+        } else SettingsGroup("歌词") {
+            SettingsRow("显示翻译", subtitle = "译文在原文下方显示；关闭不影响歌词缓存", icon = AppIcons.Translate, trailing = { Switch(showTranslation, { vm.container.lyricsSettings.setShowTranslation(it) }) })
+        }
+        SettingsGroup("下载") {
+            SettingsRow("下载目录", subtitle = folder?.let(Uri::decode) ?: "尚未设置，首次下载时选择", icon = AppIcons.Download, onClick = { folderPicker.launch(treeIntent()) }, trailing = { Text("选择", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) })
+            downloads.takeLast(10).reversed().forEach { work ->
+                SettingsDivider()
+                val title = work.progress.getString("title") ?: work.outputData.getString("title") ?: "音乐下载"
+                val percent = work.progress.getInt("percent", 0)
+                SettingsRow(title, subtitle = when (work.state) {
+                    WorkInfo.State.SUCCEEDED -> "已完成并加入音乐库"
+                    WorkInfo.State.FAILED -> work.outputData.getString("error") ?: "下载失败"
+                    WorkInfo.State.RUNNING -> if (percent < 0) "正在下载" else "正在下载 $percent%"
+                    WorkInfo.State.CANCELLED -> "已取消"
+                    else -> "等待网络/任务调度"
+                }, trailing = if (!work.state.isFinished) ({ IconButton(onClick = { vm.container.downloads.work.cancelWorkById(work.id) }) { Icon(Icons.Default.Close, "取消下载") } }) else null)
             }
-            ListItem(headlineContent = { Text(plugin.metadata.name + if (plugin.builtin) " · 内置" else "") }, supportingContent = { Text("${plugin.metadata.version} · ${if (plugin.metadata.type == "music") "音乐" else "歌词优先级 ${priority + 1}"}\n${plugin.metadata.id}") }, trailingContent = {
-                Switch(plugin.enabled, { enabled -> vm.action { vm.container.plugins.setEnabled(plugin.metadata.id, enabled) } })
-            })
-            FlowRow(Modifier.padding(horizontal = 8.dp)) {
-                TextButton(onClick = { openDetail(plugin.metadata.id) }) { Text("配置 / 登录") }
-                TextButton(onClick = { viewed = plugin.metadata.id }) { Text("查看日志") }
-                if (!plugin.builtin) TextButton(onClick = { deleting = plugin }) { Text("删除") }
-                if (plugin.metadata.type == "lyrics") {
-                    TextButton(onClick = { vm.action { vm.container.plugins.moveLyrics(plugin.metadata.id, -1) } }, enabled = priority > 0) { Text("上移") }
-                    TextButton(onClick = { vm.action { vm.container.plugins.moveLyrics(plugin.metadata.id, 1) } }, enabled = priority < lyricsPlugins.lastIndex) { Text("下移") }
-                }
-                if (plugin.metadata.type == "music" && vm.container.plugins.supports(plugin.metadata.id, "getQualities")) {
-                    var preferenceDialog by remember { mutableStateOf(false) }
-                    val preferred by vm.container.plugins.preferredQualities.collectAsStateWithLifecycle()
-                    val known by vm.container.plugins.knownQualities.collectAsStateWithLifecycle()
-                    val quality = preferred[plugin.metadata.id]?.takeUnless { it == "highest" }
-                    val label = known[plugin.metadata.id]?.find { it.id == quality }?.label ?: quality ?: "最高可用"
-                    TextButton(onClick = { preferenceDialog = true }) { Text("默认音质：$label") }
-                    if (preferenceDialog) QualityDialog(vm, null, plugin.metadata.id, preferenceOnly = true) { preferenceDialog = false }
-                }
-            }
-        } }
-        ListItem(headlineContent = { Text("下载目录") }, supportingContent = { Text(folder?.let(Uri::decode) ?: "尚未设置，首次下载时选择") }, trailingContent = {
-            TextButton(onClick = { folderPicker.launch(treeIntent()) }) { Text("选择") }
-        })
-        downloads.takeLast(10).reversed().forEach { work ->
-            val title = work.progress.getString("title") ?: work.outputData.getString("title") ?: "音乐下载"
-            val percent = work.progress.getInt("percent", 0)
-            ListItem(headlineContent = { Text(title) }, supportingContent = { Text(when (work.state) {
-                WorkInfo.State.SUCCEEDED -> "已完成并加入音乐库"
-                WorkInfo.State.FAILED -> work.outputData.getString("error") ?: "下载失败"
-                WorkInfo.State.RUNNING -> if (percent < 0) "正在下载" else "正在下载 $percent%"
-                WorkInfo.State.CANCELLED -> "已取消"
-                else -> "等待网络/任务调度"
-            }) }, trailingContent = { if (!work.state.isFinished) IconButton(onClick = { vm.container.downloads.work.cancelWorkById(work.id) }) { Icon(Icons.Default.Close, "取消下载") } })
         }
     }
     viewed?.let { id -> AlertDialog(onDismissRequest = { viewed = null }, title = { Text("插件日志：$id") }, text = {
@@ -201,6 +198,34 @@ fun PluginSettings(vm: AppViewModel, openDetail: (String) -> Unit = {}) {
     }, confirmButton = { TextButton(onClick = { viewed = null }) { Text("关闭") } }) }
     deleting?.let { plugin -> AlertDialog(onDismissRequest = { deleting = null }, title = { Text("删除插件？") }, text = { Text("删除「${plugin.metadata.name}」及其存储。歌单中的来源记录保留，但需重新安装同 id 插件才能播放。") },
         confirmButton = { TextButton(onClick = { vm.action { vm.container.plugins.delete(plugin.metadata.id) }; deleting = null }) { Text("删除") } }, dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } }) }
+}
+
+@Composable
+private fun PluginBlock(vm: AppViewModel, plugin: InstalledPlugin, priority: Int, lyricsPlugins: List<InstalledPlugin>, openDetail: (String) -> Unit, viewLog: (String) -> Unit, delete: (InstalledPlugin) -> Unit) {
+    Column {
+        SettingsRow(plugin.metadata.name + if (plugin.builtin) " · 内置" else "",
+            subtitle = "${plugin.metadata.version} · ${if (plugin.metadata.type == "music") "音乐" else "歌词优先级 ${priority + 1}"} · ${plugin.metadata.id}",
+            icon = if (plugin.metadata.type == "music") AppIcons.MusicNote else AppIcons.Lyrics,
+            trailing = { Switch(plugin.enabled, { enabled -> vm.action { vm.container.plugins.setEnabled(plugin.metadata.id, enabled) } }) })
+        FlowRow(Modifier.padding(start = 56.dp, end = 8.dp, bottom = 4.dp)) {
+            TextButton(onClick = { openDetail(plugin.metadata.id) }) { Text("配置 / 登录") }
+            TextButton(onClick = { viewLog(plugin.metadata.id) }) { Text("日志") }
+            if (!plugin.builtin) TextButton(onClick = { delete(plugin) }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            if (plugin.metadata.type == "lyrics") {
+                TextButton(onClick = { vm.action { vm.container.plugins.moveLyrics(plugin.metadata.id, -1) } }, enabled = priority > 0) { Text("上移") }
+                TextButton(onClick = { vm.action { vm.container.plugins.moveLyrics(plugin.metadata.id, 1) } }, enabled = priority < lyricsPlugins.lastIndex) { Text("下移") }
+            }
+            if (plugin.metadata.type == "music" && vm.container.plugins.supports(plugin.metadata.id, "getQualities")) {
+                var preferenceDialog by remember { mutableStateOf(false) }
+                val preferred by vm.container.plugins.preferredQualities.collectAsStateWithLifecycle()
+                val known by vm.container.plugins.knownQualities.collectAsStateWithLifecycle()
+                val quality = preferred[plugin.metadata.id]?.takeUnless { it == "highest" }
+                val label = known[plugin.metadata.id]?.find { it.id == quality }?.label ?: quality ?: "最高可用"
+                TextButton(onClick = { preferenceDialog = true }) { Text("默认音质：$label") }
+                if (preferenceDialog) QualityDialog(vm, null, plugin.metadata.id, preferenceOnly = true) { preferenceDialog = false }
+            }
+        }
+    }
 }
 
 private fun treeIntent() = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)

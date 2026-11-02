@@ -9,12 +9,23 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.input.ImeAction
+import androidx.core.view.WindowCompat
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,6 +38,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.*
@@ -49,6 +61,15 @@ fun PlayerApp(vm: AppViewModel) {
     val message by vm.message.collectAsStateWithLifecycle()
     val error by vm.container.player.error.collectAsStateWithLifecycle()
     val pluginMessage by vm.container.plugins.message.collectAsStateWithLifecycle()
+    val current by vm.container.player.current.collectAsStateWithLifecycle()
+    val playingNow by vm.container.player.isPlaying.collectAsStateWithLifecycle()
+    val dark = isSystemInDarkTheme()
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.context as? Activity)?.window ?: return@SideEffect
+        val light = !dark && route != Destination.Player.route
+        WindowCompat.getInsetsController(window, view).apply { isAppearanceLightStatusBars = light; isAppearanceLightNavigationBars = light }
+    }
     DownloadFolderPicker(vm)
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); vm.message.value = null } }
     LaunchedEffect(error) { error?.let { snackbar.showSnackbar(it); vm.container.player.clearError() } }
@@ -57,27 +78,39 @@ fun PlayerApp(vm: AppViewModel) {
         else snackbar.showSnackbar(it)
         vm.container.plugins.clearMessage()
     } }
-    val tabs = listOf(Destination.Library to "歌单", Destination.Search to "搜索", Destination.Online to "在线", Destination.Settings to "设置")
+    val tabs = listOf(Triple(Destination.Library, "歌单", AppIcons.LibraryMusic), Triple(Destination.Search, "搜索", Icons.Default.Search),
+        Triple(Destination.Online, "在线", AppIcons.Public), Triple(Destination.Settings, "设置", Icons.Default.Settings))
+    // Insets are consumed exactly once: Scaffold passes none, headers take the status bar, the bottom bar takes the navigation bar.
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0),
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (route != Destination.Player.route) Column {
+            if (route != Destination.Player.route) Column(Modifier.background(MaterialTheme.colorScheme.background)) {
                 MiniPlayer(vm) { nav.navigate(Destination.Player.route) { launchSingleTop = true } }
-                NavigationBar {
-                    tabs.forEachIndexed { index, (destination, title) ->
-                        NavigationBarItem(selected = route == destination.route || (route == Destination.Album.route && destination == Destination.Online), onClick = {
+                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).navigationBarsPadding().height(54.dp)) {
+                    tabs.forEach { (destination, title, icon) ->
+                        val selected = route == destination.route || (route == Destination.Album.route && destination == Destination.Online)
+                        val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        Column(Modifier.weight(1f).fillMaxHeight().clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {
                             nav.navigate(destination.route) {
                                 popUpTo(nav.graph.findStartDestination().id) { saveState = true }
                                 launchSingleTop = true
                                 restoreState = true
                             }
-                        }, icon = { Icon(when (index) { 0 -> Icons.Default.LibraryMusic; 1 -> Icons.Default.Search; 2 -> Icons.Default.Public; else -> Icons.Default.Settings }, title) }, label = { Text(title) })
+                        }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Icon(icon, null, Modifier.size(23.dp), tint = tint)
+                            Text(title, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, color = tint)
+                        }
                     }
                 }
             }
         },
     ) { padding ->
-        CompositionLocalProvider(LocalAlbumOpener provides { id, album -> nav.navigate(Destination.Album.path(id, album)) }) {
+        CompositionLocalProvider(
+            LocalAlbumOpener provides { id, album -> nav.navigate(Destination.Album.path(id, album)) },
+            LocalNowPlaying provides NowPlaying(current?.id, playingNow),
+        ) {
         NavHost(nav, Destination.Library.route, Modifier.padding(padding)) {
             composable(Destination.Library.route) {
                 LibraryScreen(vm) { kind, key, title -> nav.navigate(Destination.Songs.path(kind, key, title)) }
@@ -116,6 +149,18 @@ fun PlayerApp(vm: AppViewModel) {
 }
 
 @Composable
+private fun GroupCard(name: String, count: Int?, round: Boolean, click: () -> Unit, longClick: (() -> Unit)? = null, more: (() -> Unit)? = null) {
+    Column(Modifier.clip(RoundedCornerShape(18.dp)).combinedClickable(onClick = click, onLongClick = longClick)) {
+        Box {
+            Artwork(null, name, Modifier.fillMaxWidth().aspectRatio(1f), seed = name, shape = if (round) CircleShape else RoundedCornerShape(18.dp))
+            if (more != null) IconButton(onClick = more, Modifier.align(Alignment.TopEnd).size(36.dp)) { Icon(Icons.Default.MoreVert, "歌单操作", tint = Color.White) }
+        }
+        Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp))
+        Text(if (count != null) "$count 首" else "歌单", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 2.dp))
+    }
+}
+
+@Composable
 private fun LibraryScreen(vm: AppViewModel, open: (String, String, String) -> Unit) {
     val folders by vm.folderGroups.collectAsStateWithLifecycle()
     val artists by vm.artistGroups.collectAsStateWithLifecycle()
@@ -127,28 +172,33 @@ private fun LibraryScreen(vm: AppViewModel, open: (String, String, String) -> Un
     var menu by remember { mutableStateOf<Playlist?>(null) }
     var deleting by remember { mutableStateOf<Playlist?>(null) }
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text("我的音乐") }, actions = { IconButton(onClick = { creating = true }) { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, "新建歌单") } })
-        TabRow(selectedTabIndex = section) {
-            listOf("文件夹", "歌手", "我的歌单").forEachIndexed { index, title -> Tab(selected = section == index, onClick = { section = index }, text = { Text(title) }) }
-        }
-        LazyColumn(Modifier.fillMaxSize()) {
-            item { ListItem(headlineContent = { Text("全部歌曲") }, supportingContent = { Text("${songs.size} 首") }, leadingContent = { Icon(Icons.Default.MusicNote, null) }, modifier = Modifier.combinedClickable(onClick = { open("all", "all", "全部歌曲") })) }
+        ScreenHeader("我的音乐", actions = { IconButton(onClick = { creating = true }) { Icon(AppIcons.PlaylistAddMirrored, "新建歌单") } })
+        PillTabs(listOf("文件夹", "歌手", "我的歌单"), section, { section = it })
+        LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(18.dp)).background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primary, Color(0xFF7B2FF7))))
+                    .clickable { open("all", "all", "全部歌曲") }.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(AppIcons.MusicNote, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                        Text("全部歌曲", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                        Text("${songs.size} 首", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f))
+                    }
+                    Icon(AppIcons.ChevronRight, null, tint = Color.White)
+                }
+            }
             when (section) {
                 0, 1 -> {
                     val groups = if (section == 0) folders else artists
-                    if (groups.isEmpty()) item { EmptyHint("还没有音乐，请到设置添加音乐文件夹并扫描") }
+                    if (groups.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { EmptyHint("还没有音乐，请到设置添加音乐文件夹并扫描") }
                     items(groups, key = { it.key }) { group ->
-                        ListItem(headlineContent = { Text(group.name) }, supportingContent = { Text("${group.songs.size} 首") },
-                            leadingContent = { Icon(if (section == 0) Icons.Default.Folder else Icons.Default.Person, null) },
-                            modifier = Modifier.combinedClickable(onClick = { open(if (section == 0) "folder" else "artist", group.key, group.name) }))
+                        GroupCard(group.name, group.songs.size, round = section == 1, click = { open(if (section == 0) "folder" else "artist", group.key, group.name) })
                     }
                 }
                 else -> {
-                    if (playlists.isEmpty()) item { EmptyHint("点击右上角创建自己的歌单") }
+                    if (playlists.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { EmptyHint("点击右上角创建自己的歌单") }
                     items(playlists, key = { it.id }) { playlist ->
-                        ListItem(headlineContent = { Text(playlist.name) }, leadingContent = { Icon(Icons.AutoMirrored.Filled.QueueMusic, null) },
-                            trailingContent = { IconButton(onClick = { menu = playlist }) { Icon(Icons.Default.MoreVert, "歌单操作") } },
-                            modifier = Modifier.combinedClickable(onClick = { open("playlist", playlist.id.toString(), playlist.name) }, onLongClick = { menu = playlist }))
+                        GroupCard(playlist.name, null, false, { open("playlist", playlist.id.toString(), playlist.name) }, { menu = playlist }, { menu = playlist })
                     }
                 }
             }
@@ -174,11 +224,13 @@ private fun LibraryScreen(vm: AppViewModel, open: (String, String, String) -> Un
 private fun SongListScreen(vm: AppViewModel, title: String, songs: List<Song>, playlistId: Long?, back: () -> Unit) {
     var selected by remember { mutableStateOf<Song?>(null) }
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } })
-        TextButton(onClick = { vm.container.player.play(songs) }, enabled = songs.isNotEmpty(), modifier = Modifier.padding(horizontal = 8.dp)) {
-            Icon(Icons.Default.PlayArrow, null); Text("播放全部 · ${songs.size} 首")
-        }
-        LazyColumn {
+        ScreenHeader(title, subtitle = "${songs.size} 首", onBack = back)
+        LazyColumn(contentPadding = PaddingValues(bottom = 12.dp)) {
+            item {
+                Button(onClick = { vm.container.player.play(songs) }, enabled = songs.isNotEmpty(), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).height(42.dp)) {
+                    Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(4.dp)); Text("播放全部")
+                }
+            }
             if (songs.isEmpty()) item { EmptyHint("这里还没有歌曲") }
             items(songs, key = { it.id }) { song -> SongRow(song, { vm.container.player.play(songs, songs.indexOf(song)) }, { selected = song }) }
         }
@@ -192,12 +244,14 @@ private fun SearchScreen(vm: AppViewModel) {
     val results by vm.searchResults.collectAsStateWithLifecycle()
     var selected by remember { mutableStateOf<Song?>(null) }
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text("搜索音乐") })
-        OutlinedTextField(value = query, onValueChange = { vm.query.value = it }, singleLine = true,
+        ScreenHeader("搜索")
+        TextField(value = query, onValueChange = { vm.query.value = it }, singleLine = true, shape = CircleShape,
             placeholder = { Text("歌名、歌手、专辑、文件名") }, leadingIcon = { Icon(Icons.Default.Search, null) },
             trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { vm.query.value = "" }) { Icon(Icons.Default.Close, "清空") } },
+            colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-        Text("模糊匹配 · 空格分词同时满足 · 大写区分大小写", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(16.dp))
+        Text("模糊匹配 · 空格分词同时满足 · 大写区分大小写", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         LazyColumn {
             if (query.isBlank()) item { EmptyHint("输入关键词开始搜索") }
             else if (results.isEmpty()) item { EmptyHint("没有匹配的歌曲") }
@@ -211,21 +265,31 @@ private fun SearchScreen(vm: AppViewModel) {
 
 @Composable
 internal fun SongRow(song: Song, click: () -> Unit, longClick: () -> Unit, hit: SearchHit? = null) {
-    ListItem(
-        headlineContent = { Text(highlight(song.title, hit?.title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = {
-            Column {
-                Text(highlight(song.artist, hit?.artist) + AnnotatedString(if (PluginJson.isLive(song)) " · 直播" else "") + AnnotatedString(if (song.album.isBlank()) "" else " · ") + highlight(song.album, hit?.album), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (hit?.file != null) Text(highlight(song.fileName, hit.file), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
-                PluginJson.albumRef(song)?.let { album ->
-                    val open = LocalAlbumOpener.current
-                    TextButton(onClick = { song.pluginId?.let { open(it, album) } }, contentPadding = PaddingValues(0.dp)) { Text("查看专辑", style = MaterialTheme.typography.labelSmall) }
-                }
+    val now = LocalNowPlaying.current
+    val isCurrent = now.songId == song.id
+    val live = PluginJson.isLive(song)
+    val scheme = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().background(if (isCurrent) scheme.primary.copy(alpha = 0.08f) else Color.Transparent).combinedClickable(onClick = click, onLongClick = longClick).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+            Artwork(if (song.isOnline) PluginJson.artwork(song) else null, "歌曲封面", Modifier.fillMaxSize(), seed = song.album.ifBlank { song.title })
+            if (isCurrent) Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) { EqualizerBars(now.playing, color = Color.White) }
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(highlight(song.title, hit?.title), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall, color = if (isCurrent) scheme.primary else scheme.onSurface)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (live) { Badge("直播"); Spacer(Modifier.width(6.dp)) }
+                Text(highlight(song.artist, hit?.artist) + AnnotatedString(if (song.album.isBlank()) "" else " · ") + highlight(song.album, hit?.album), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             }
-        }, leadingContent = { if (song.isOnline) Artwork(PluginJson.artwork(song), "歌曲封面", Modifier.size(48.dp)) else Icon(Icons.Default.MusicNote, null) },
-        trailingContent = { IconButton(onClick = longClick) { Icon(Icons.Default.MoreVert, "歌曲操作") } },
-        modifier = Modifier.combinedClickable(onClick = click, onLongClick = longClick),
-    )
+            if (hit?.file != null) Text(highlight(song.fileName, hit.file), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+            PluginJson.albumRef(song)?.let { album ->
+                val open = LocalAlbumOpener.current
+                Text("查看专辑 ›", style = MaterialTheme.typography.labelSmall, color = scheme.primary, modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { song.pluginId?.let { open(it, album) } }.padding(vertical = 3.dp))
+            }
+        }
+        IconButton(onClick = longClick) { Icon(Icons.Default.MoreVert, "歌曲操作", tint = scheme.onSurfaceVariant) }
+    }
 }
 
 @Composable
@@ -277,25 +341,30 @@ private fun SettingsScreen(vm: AppViewModel, openPlugin: (String) -> Unit) {
         }
     }
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text("设置") })
-        LazyColumn {
-            item { Text("音乐库", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(16.dp)) }
-            item { ListItem(headlineContent = { Text("添加音乐文件夹") }, supportingContent = { Text("使用系统文件选择器，可添加多个文件夹") }, leadingContent = { Icon(Icons.Default.CreateNewFolder, null) },
-                modifier = Modifier.combinedClickable(onClick = {
-                    picker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION))
-                })) }
-            items(folders, key = { it.uri }) { folder -> ListItem(headlineContent = { Text(folder.name) }, supportingContent = { Text(Uri.decode(folder.uri), maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                trailingContent = { IconButton(onClick = { removing = folder }) { Icon(Icons.Default.DeleteOutline, "移除文件夹") } }) }
+        ScreenHeader("设置")
+        LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
             item {
-                ListItem(headlineContent = { Text(if (progress.running) "正在扫描…" else "重新扫描") }, supportingContent = { Text("发现 ${progress.visited} 首 · 更新 ${progress.updated} 首\n${progress.message}") }, leadingContent = { Icon(Icons.Default.Refresh, null) },
-                    modifier = Modifier.combinedClickable(enabled = !progress.running, onClick = { vm.rescan() }))
-                if (progress.running) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+                SettingsGroup("音乐库") {
+                    SettingsRow("添加音乐文件夹", subtitle = "使用系统文件选择器，可添加多个文件夹", icon = AppIcons.CreateNewFolder, onClick = {
+                        picker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION))
+                    })
+                    folders.forEach { folder -> key(folder.uri) {
+                        SettingsDivider()
+                        SettingsRow(folder.name, subtitle = Uri.decode(folder.uri), icon = AppIcons.Folder, trailing = { IconButton(onClick = { removing = folder }) { Icon(AppIcons.DeleteOutline, "移除文件夹") } })
+                    } }
+                    SettingsDivider()
+                    SettingsRow(if (progress.running) "正在扫描…" else "重新扫描", subtitle = "发现 ${progress.visited} 首 · 更新 ${progress.updated} 首" + if (progress.message.isNotBlank()) "\n${progress.message}" else "",
+                        icon = Icons.Default.Refresh, enabled = !progress.running, onClick = { vm.rescan() })
+                    if (progress.running) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+                }
             }
-            item { HorizontalDivider(Modifier.padding(16.dp)) }
             item { PluginSettings(vm, openPlugin) }
-            item { HorizontalDivider(Modifier.padding(16.dp)) }
-            item { ListItem(headlineContent = { Text("打开网络流/M3U URL") }, supportingContent = { Text(if (opening) "正在加载播放列表…" else "支持 HTTP、HTTPS、HLS 与 M3U 播放列表") }, leadingContent = { Icon(Icons.Default.Link, null) }, modifier = Modifier.combinedClickable(enabled = !opening, onClick = { urlDialog = true })) }
-            item { Text("安迪音乐 · Phase 2\n本地优先，无需账户。仅安装可信插件。", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(24.dp)) }
+            item {
+                SettingsGroup("网络") {
+                    SettingsRow("打开网络流 / M3U", subtitle = if (opening) "正在加载播放列表…" else "支持 HTTP、HTTPS、HLS 与 M3U 播放列表", icon = AppIcons.Link, enabled = !opening, onClick = { urlDialog = true })
+                }
+            }
+            item { Text("安迪音乐 · Phase 2\n本地优先，无需账户。仅安装可信插件。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp)) }
         }
     }
     if (urlDialog) TextInputDialog("打开网络流/M3U URL", "https://…", "", { urlDialog = false }) { url -> vm.openStream(url); urlDialog = false }

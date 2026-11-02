@@ -7,17 +7,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Album
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.compose.AsyncImage
 import com.andy.player.data.Playlist
 import com.andy.player.data.Song
 import com.andy.player.plugins.Album
@@ -27,20 +27,25 @@ import com.andy.player.plugins.PluginJson
 val LocalAlbumOpener = staticCompositionLocalOf<(String, Album) -> Unit> { { _, _ -> } }
 
 @Composable
-fun Artwork(url: String?, description: String?, modifier: Modifier = Modifier) {
-    Surface(modifier = modifier, shape = MaterialTheme.shapes.medium, tonalElevation = 3.dp) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Album, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (!url.isNullOrBlank()) AsyncImage(url, description, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+fun AlbumRow(album: Album, open: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Artwork(album.artwork, album.title, Modifier.size(56.dp), seed = album.title, shape = RoundedCornerShape(12.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Text(album.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(album.artist + if (album.count > 0) " · ${album.count} 首" else " · 专辑/合集", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        Icon(AppIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
+/** Square card used in horizontal carousels. */
 @Composable
-fun AlbumRow(album: Album, open: () -> Unit) {
-    ListItem(headlineContent = { Text(album.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        supportingContent = { Text(album.artist + if (album.count > 0) " · ${album.count} 首" else " · 专辑/合集", maxLines = 1) },
-        leadingContent = { Artwork(album.artwork, "专辑封面", Modifier.size(56.dp)) }, modifier = Modifier.clickable(onClick = open))
+fun AlbumCard(album: Album, open: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.width(136.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = open)) {
+        Artwork(album.artwork, album.title, Modifier.size(136.dp), seed = album.title, shape = RoundedCornerShape(16.dp))
+        Text(album.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, start = 2.dp))
+        Text(album.artist.ifBlank { if (album.count > 0) "${album.count} 首" else "合集" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp))
+    }
 }
 
 @Composable
@@ -56,22 +61,22 @@ fun AlbumDetailScreen(root: AppViewModel, pluginId: String, initial: Album, back
     var selected by remember { mutableStateOf<Song?>(null) }
     var adding by remember { mutableStateOf<List<Song>?>(null) }
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text("专辑详情") }, navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } })
+        ScreenHeader("专辑详情", onBack = back)
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         LazyColumn(Modifier.fillMaxSize()) {
-            item { Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Artwork(album.artwork, "专辑封面", Modifier.size(100.dp))
+            item { Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.Bottom) {
+                Artwork(album.artwork, album.title, Modifier.size(132.dp), seed = album.title, shape = RoundedCornerShape(20.dp))
                 Column(Modifier.weight(1f).padding(start = 16.dp)) {
                     Text(album.title, style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    Text(album.artist, style = MaterialTheme.typography.bodyMedium)
-                    Text(if (album.count > 0) "${album.count} 首 · 已加载 ${songs.size} 首" else "已加载 ${songs.size} 首", style = MaterialTheme.typography.labelMedium)
+                    Text(album.artist, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    Text(if (album.count > 0) "${album.count} 首 · 已加载 ${songs.size} 首" else "已加载 ${songs.size} 首", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
                 }
             } }
-            if (album.description.isNotBlank()) item { Text(album.description, modifier = Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall) }
-            item { Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                TextButton(onClick = { vm.allSongs { root.container.player.play(it) } }, enabled = !loading && songs.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("播放全部") }
-                TextButton(onClick = { vm.allSongs { adding = it } }, enabled = !loading && songs.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("添加全部到歌单") }
-                TextButton(onClick = { vm.allSongs { root.downloadAll(it) } }, enabled = !loading && songs.isNotEmpty() && songs.none(PluginJson::isLive), modifier = Modifier.weight(1f)) { Text("下载全部") }
+            if (album.description.isNotBlank()) item { Text(album.description, modifier = Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            item { Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { vm.allSongs { root.container.player.play(it) } }, enabled = !loading && songs.isNotEmpty(), modifier = Modifier.weight(1f).height(44.dp)) { Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(4.dp)); Text("播放全部") }
+                FilledTonalButton(onClick = { vm.allSongs { adding = it } }, enabled = !loading && songs.isNotEmpty(), modifier = Modifier.height(44.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { Icon(AppIcons.PlaylistAdd, null); Spacer(Modifier.width(4.dp)); Text("加歌单") }
+                FilledTonalButton(onClick = { vm.allSongs { root.downloadAll(it) } }, enabled = !loading && songs.isNotEmpty() && songs.none(PluginJson::isLive), modifier = Modifier.height(44.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { Icon(AppIcons.Download, null); Spacer(Modifier.width(4.dp)); Text("下载") }
             } }
             error?.let { item { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) } }
             items(albums, key = { "album:${it.id}" }) { child -> AlbumRow(child) { open(pluginId, child) } }
