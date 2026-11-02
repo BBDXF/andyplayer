@@ -3,6 +3,13 @@ package com.andy.player.ui
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.composed
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -66,7 +73,7 @@ fun ScreenHeader(title: String, modifier: Modifier = Modifier, subtitle: String?
 @Composable
 fun PillChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
-    Box(modifier.height(34.dp).clip(CircleShape).background(if (selected) scheme.primary else scheme.surfaceContainerHigh).clickable(onClick = onClick).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.tvFocus(CircleShape).then(modifier).height(44.dp).clip(CircleShape).background(if (selected) scheme.primary else scheme.surfaceContainerHigh).clickable(onClick = onClick).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
         Text(text, style = MaterialTheme.typography.labelLarge, color = if (selected) scheme.onPrimary else scheme.onSurfaceVariant, maxLines = 1)
     }
 }
@@ -112,7 +119,7 @@ fun SettingsGroup(title: String, modifier: Modifier = Modifier, hint: String? = 
 
 @Composable
 fun SettingsRow(title: String, modifier: Modifier = Modifier, subtitle: String? = null, icon: ImageVector? = null, enabled: Boolean = true, onClick: (() -> Unit)? = null, trailing: @Composable (() -> Unit)? = null) {
-    val m = if (onClick != null) modifier.clickable(enabled = enabled, onClick = onClick) else modifier
+    val m = if (onClick != null) Modifier.tvFocus(RoundedCornerShape(14.dp), 1.02f).then(modifier).clickable(enabled = enabled, onClick = onClick) else modifier
     Row(m.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) {
             Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
@@ -136,5 +143,46 @@ fun SettingsDivider() = HorizontalDivider(Modifier.padding(start = 16.dp), color
 fun Badge(text: String, modifier: Modifier = Modifier, filled: Boolean = true, color: Color = MaterialTheme.colorScheme.primary) {
     Box(modifier.clip(RoundedCornerShape(5.dp)).background(if (filled) color else color.copy(alpha = 0.16f)).padding(horizontal = 6.dp, vertical = 1.dp)) {
         Text(text, fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, color = if (filled) Color.White else color, maxLines = 1)
+    }
+}
+
+/** Window shape flags computed once in PlayerApp. */
+data class AppLayout(val rail: Boolean = false, val expanded: Boolean = false)
+val LocalLayout = staticCompositionLocalOf { AppLayout() }
+
+/** Screen body capped to a readable width and centered; header + content share the cap. */
+@Composable
+fun CenteredColumn(maxWidth: androidx.compose.ui.unit.Dp = 720.dp, content: @Composable ColumnScope.() -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.fillMaxHeight().widthIn(max = maxWidth).fillMaxWidth(), content = content)
+    }
+}
+
+/**
+ * D-pad / remote focus look: scale up and draw an accent border + soft highlight.
+ * Must be placed BEFORE the clickable / focusable modifiers it observes.
+ */
+fun Modifier.tvFocus(shape: Shape = RoundedCornerShape(14.dp), scale: Float = 1.05f): Modifier = composed {
+    var focused by remember { mutableStateOf(false) }
+    val s by animateFloatAsState(if (focused) scale else 1f, tween(120), label = "focusScale")
+    val accent = MaterialTheme.colorScheme.primary
+    this.onFocusChanged { focused = it.hasFocus }
+        .graphicsLayer { scaleX = s; scaleY = s }
+        .then(if (focused) Modifier.background(accent.copy(alpha = 0.14f), shape).border(2.5.dp, accent, shape) else Modifier)
+}
+
+/** Text fields: focus ring, and DPAD_CENTER / ENTER opens the on-screen keyboard. */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+fun Modifier.tvTextField(): Modifier = composed {
+    val keyboard = LocalSoftwareKeyboardController.current
+    this.tvFocus(RoundedCornerShape(28.dp), 1.02f).onPreviewKeyEvent { e ->
+        if (e.type == KeyEventType.KeyUp && (e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter)) { keyboard?.show(); false } else false
+    }
+}
+
+/** Launches a system picker; TV boxes often lack the document UI, so degrade to a toast instead of crashing. */
+fun android.content.Context.safeLaunch(block: () -> Unit) {
+    try { block() } catch (_: android.content.ActivityNotFoundException) {
+        android.widget.Toast.makeText(this, "此设备不支持系统文件夹选择器", android.widget.Toast.LENGTH_LONG).show()
     }
 }

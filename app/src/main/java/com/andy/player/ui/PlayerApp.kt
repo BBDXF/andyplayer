@@ -29,6 +29,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -80,80 +82,118 @@ fun PlayerApp(vm: AppViewModel) {
     } }
     val tabs = listOf(Triple(Destination.Library, "歌单", AppIcons.LibraryMusic), Triple(Destination.Search, "搜索", Icons.Default.Search),
         Triple(Destination.Online, "在线", AppIcons.Public), Triple(Destination.Settings, "设置", Icons.Default.Settings))
-    // Insets are consumed exactly once: Scaffold passes none, headers take the status bar, the bottom bar takes the navigation bar.
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets(0),
-        snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            if (route != Destination.Player.route) Column(Modifier.background(MaterialTheme.colorScheme.background)) {
-                MiniPlayer(vm) { nav.navigate(Destination.Player.route) { launchSingleTop = true } }
-                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).navigationBarsPadding().height(54.dp)) {
-                    tabs.forEach { (destination, title, icon) ->
-                        val selected = route == destination.route || (route == Destination.Album.route && destination == Destination.Online)
-                        val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        Column(Modifier.weight(1f).fillMaxHeight().clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {
-                            nav.navigate(destination.route) {
-                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            Icon(icon, null, Modifier.size(23.dp), tint = tint)
-                            Text(title, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, color = tint)
-                        }
-                    }
-                }
-            }
-        },
-    ) { padding ->
+    val onTab: (Destination) -> Unit = { destination ->
+        nav.navigate(destination.route) {
+            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+    val openPlayer = { nav.navigate(Destination.Player.route) { launchSingleTop = true }; Unit }
+    @Composable
+    fun Host(modifier: Modifier) {
         CompositionLocalProvider(
             LocalAlbumOpener provides { id, album -> nav.navigate(Destination.Album.path(id, album)) },
             LocalNowPlaying provides NowPlaying(current?.id, playingNow),
         ) {
-        NavHost(nav, Destination.Library.route, Modifier.padding(padding)) {
-            composable(Destination.Library.route) {
-                LibraryScreen(vm) { kind, key, title -> nav.navigate(Destination.Songs.path(kind, key, title)) }
-            }
-            composable(Destination.Search.route) { SearchScreen(vm) }
-            composable(Destination.Online.route) { OnlineScreen(vm) }
-            composable(Destination.Settings.route) { SettingsScreen(vm) { nav.navigate(Destination.PluginDetail.path(it)) } }
-            composable(Destination.Songs.route) { backStack ->
-                val kind = backStack.arguments?.getString("kind").orEmpty()
-                val key = backStack.arguments?.getString("key").orEmpty()
-                val title = backStack.arguments?.getString("title").orEmpty()
-                val folderGroups by vm.folderGroups.collectAsStateWithLifecycle()
-                val artists by vm.artistGroups.collectAsStateWithLifecycle()
-                val all by vm.songs.collectAsStateWithLifecycle()
-                val playlistFlow = remember(kind, key) { if (kind == "playlist") vm.container.dao.playlistSongs(key.toLongOrNull() ?: -1) else flowOf(emptyList()) }
-                val playlistSongs by playlistFlow.collectAsStateWithLifecycle(emptyList())
-                val songs = when (kind) {
-                    "folder" -> folderGroups.find { it.key == key }?.songs.orEmpty()
-                    "artist" -> artists.find { it.key == key }?.songs.orEmpty()
-                    "playlist" -> playlistSongs
-                    else -> all
-                }
-                SongListScreen(vm, title, songs, if (kind == "playlist") key.toLongOrNull() else null) { nav.popBackStack() }
-            }
-            composable(Destination.Player.route) { FullPlayerScreen(vm) { nav.popBackStack() } }
-            composable(Destination.PluginDetail.route) { stack -> PluginDetailScreen(vm, stack.arguments?.getString("id").orEmpty()) { nav.popBackStack() } }
-            composable(Destination.Album.route) { stack ->
-                val plugin = stack.arguments?.getString("plugin").orEmpty()
-                val album = remember(stack.arguments) { runCatching { PluginJson.album(JsonParser.parseString(stack.arguments?.getString("payload"))) }.getOrNull() }
-                if (album != null) AlbumDetailScreen(vm, plugin, album) { nav.popBackStack() }
-                else EmptyHint("专辑参数无效，请返回重新打开")
-            }
+    NavHost(nav, Destination.Library.route, modifier) {
+        composable(Destination.Library.route) {
+            LibraryScreen(vm) { kind, key, title -> nav.navigate(Destination.Songs.path(kind, key, title)) }
         }
+        composable(Destination.Search.route) { SearchScreen(vm) }
+        composable(Destination.Online.route) { OnlineScreen(vm) }
+        composable(Destination.Settings.route) { SettingsScreen(vm) { nav.navigate(Destination.PluginDetail.path(it)) } }
+        composable(Destination.Songs.route) { backStack ->
+            val kind = backStack.arguments?.getString("kind").orEmpty()
+            val key = backStack.arguments?.getString("key").orEmpty()
+            val title = backStack.arguments?.getString("title").orEmpty()
+            val folderGroups by vm.folderGroups.collectAsStateWithLifecycle()
+            val artists by vm.artistGroups.collectAsStateWithLifecycle()
+            val all by vm.songs.collectAsStateWithLifecycle()
+            val playlistFlow = remember(kind, key) { if (kind == "playlist") vm.container.dao.playlistSongs(key.toLongOrNull() ?: -1) else flowOf(emptyList()) }
+            val playlistSongs by playlistFlow.collectAsStateWithLifecycle(emptyList())
+            val songs = when (kind) {
+                "folder" -> folderGroups.find { it.key == key }?.songs.orEmpty()
+                "artist" -> artists.find { it.key == key }?.songs.orEmpty()
+                "playlist" -> playlistSongs
+                else -> all
+            }
+            SongListScreen(vm, title, songs, if (kind == "playlist") key.toLongOrNull() else null) { nav.popBackStack() }
+        }
+        composable(Destination.Player.route) { FullPlayerScreen(vm) { nav.popBackStack() } }
+        composable(Destination.PluginDetail.route) { stack -> PluginDetailScreen(vm, stack.arguments?.getString("id").orEmpty()) { nav.popBackStack() } }
+        composable(Destination.Album.route) { stack ->
+            val plugin = stack.arguments?.getString("plugin").orEmpty()
+            val album = remember(stack.arguments) { runCatching { PluginJson.album(JsonParser.parseString(stack.arguments?.getString("payload"))) }.getOrNull() }
+            if (album != null) AlbumDetailScreen(vm, plugin, album) { nav.popBackStack() }
+            else EmptyHint("专辑参数无效，请返回重新打开")
+        }
+    }
+        }
+    }
+    val inPlayer = route == Destination.Player.route
+    // Insets are consumed exactly once. Phone: header takes status bar, bottom bar takes nav bar. Rail layouts take side insets in the rail / content.
+    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        val rail = maxWidth >= 600.dp || (maxWidth > maxHeight && maxHeight < 480.dp)
+        val layout = AppLayout(rail = rail, expanded = maxWidth >= 840.dp)
+        val firstFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        LaunchedEffect(rail) { if (rail) runCatching { firstFocus.requestFocus() } }
+        CompositionLocalProvider(LocalLayout provides layout) {
+            if (!rail) Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                contentWindowInsets = WindowInsets(0),
+                snackbarHost = { SnackbarHost(snackbar) },
+                bottomBar = {
+                    if (!inPlayer) Column(Modifier.background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+                        MiniPlayer(vm, openPlayer)
+                        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).navigationBarsPadding().height(56.dp)) {
+                            tabs.forEach { (destination, title, icon) ->
+                                val selected = route == destination.route || (route == Destination.Album.route && destination == Destination.Online)
+                                val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                Column(Modifier.tvFocus(RoundedCornerShape(12.dp)).weight(1f).fillMaxHeight().clickable { onTab(destination) },
+                                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                                    Icon(icon, null, Modifier.size(23.dp), tint = tint)
+                                    Text(title, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, color = tint)
+                                }
+                            }
+                        }
+                    }
+                },
+            ) { padding -> Host(Modifier.padding(padding).then(if (inPlayer) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)))) }
+            else Box(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxSize()) {
+                    if (!inPlayer) Column(Modifier.fillMaxHeight().width(88.dp).background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)).padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        tabs.forEachIndexed { index, (destination, title, icon) ->
+                            val selected = route == destination.route || (route == Destination.Album.route && destination == Destination.Online)
+                            val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            Column(Modifier.tvFocus(RoundedCornerShape(16.dp)).then(if (index == 0) Modifier.focusRequester(firstFocus) else Modifier).padding(vertical = 2.dp).fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
+                                .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent)
+                                .clickable { onTab(destination) }.padding(vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                                Icon(icon, null, Modifier.size(24.dp), tint = tint)
+                                Text(title, fontSize = 11.sp, lineHeight = 13.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, color = tint)
+                            }
+                        }
+                    }
+                    Column(Modifier.weight(1f).fillMaxHeight().then(if (inPlayer) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End)))) {
+                        Host(Modifier.weight(1f).fillMaxWidth())
+                        if (!inPlayer) Box(Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) { MiniPlayer(vm, openPlayer, Modifier.widthIn(max = 720.dp)) }
+                    }
+                }
+                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing))
+            }
         }
     }
 }
 
 @Composable
 private fun GroupCard(name: String, count: Int?, round: Boolean, click: () -> Unit, longClick: (() -> Unit)? = null, more: (() -> Unit)? = null) {
-    Column(Modifier.clip(RoundedCornerShape(18.dp)).combinedClickable(onClick = click, onLongClick = longClick)) {
+    Column(Modifier.tvFocus(RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).combinedClickable(onClick = click, onLongClick = longClick)) {
         Box {
             Artwork(null, name, Modifier.fillMaxWidth().aspectRatio(1f), seed = name, shape = if (round) CircleShape else RoundedCornerShape(18.dp))
-            if (more != null) IconButton(onClick = more, Modifier.align(Alignment.TopEnd).size(36.dp)) { Icon(Icons.Default.MoreVert, "歌单操作", tint = Color.White) }
+            if (more != null) IconButton(onClick = more, Modifier.align(Alignment.TopEnd).size(48.dp)) { Icon(Icons.Default.MoreVert, "歌单操作", tint = Color.White) }
         }
         Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp))
         Text(if (count != null) "$count 首" else "歌单", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 2.dp))
@@ -166,7 +206,7 @@ private fun LibraryScreen(vm: AppViewModel, open: (String, String, String) -> Un
     val artists by vm.artistGroups.collectAsStateWithLifecycle()
     val playlists by vm.playlists.collectAsStateWithLifecycle()
     val songs by vm.songs.collectAsStateWithLifecycle()
-    var section by remember { mutableIntStateOf(0) }
+    var section by rememberSaveable { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<Playlist?>(null) }
     var creating by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf<Playlist?>(null) }
@@ -174,10 +214,10 @@ private fun LibraryScreen(vm: AppViewModel, open: (String, String, String) -> Un
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("我的音乐", actions = { IconButton(onClick = { creating = true }) { Icon(AppIcons.PlaylistAddMirrored, "新建歌单") } })
         PillTabs(listOf("文件夹", "歌手", "我的歌单"), section, { section = it })
-        LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+        LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(18.dp)).background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primary, Color(0xFF7B2FF7))))
+                Row(Modifier.tvFocus(RoundedCornerShape(18.dp), 1.03f).fillMaxWidth().height(72.dp).clip(RoundedCornerShape(18.dp)).background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primary, Color(0xFF7B2FF7))))
                     .clickable { open("all", "all", "全部歌曲") }.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(AppIcons.MusicNote, null, tint = Color.White, modifier = Modifier.size(28.dp))
                     Column(Modifier.weight(1f).padding(start = 14.dp)) {
@@ -223,7 +263,7 @@ private fun LibraryScreen(vm: AppViewModel, open: (String, String, String) -> Un
 @Composable
 private fun SongListScreen(vm: AppViewModel, title: String, songs: List<Song>, playlistId: Long?, back: () -> Unit) {
     var selected by remember { mutableStateOf<Song?>(null) }
-    Column(Modifier.fillMaxSize()) {
+    CenteredColumn(840.dp) {
         ScreenHeader(title, subtitle = "${songs.size} 首", onBack = back)
         LazyColumn(contentPadding = PaddingValues(bottom = 12.dp)) {
             item {
@@ -243,14 +283,14 @@ private fun SearchScreen(vm: AppViewModel) {
     val query by vm.query.collectAsStateWithLifecycle()
     val results by vm.searchResults.collectAsStateWithLifecycle()
     var selected by remember { mutableStateOf<Song?>(null) }
-    Column(Modifier.fillMaxSize()) {
+    CenteredColumn(840.dp) {
         ScreenHeader("搜索")
         TextField(value = query, onValueChange = { vm.query.value = it }, singleLine = true, shape = CircleShape,
             placeholder = { Text("歌名、歌手、专辑、文件名") }, leadingIcon = { Icon(Icons.Default.Search, null) },
             trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { vm.query.value = "" }) { Icon(Icons.Default.Close, "清空") } },
             colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
                 focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+            modifier = Modifier.tvTextField().fillMaxWidth().padding(horizontal = 16.dp))
         Text("模糊匹配 · 空格分词同时满足 · 大写区分大小写", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         LazyColumn {
             if (query.isBlank()) item { EmptyHint("输入关键词开始搜索") }
@@ -269,7 +309,7 @@ internal fun SongRow(song: Song, click: () -> Unit, longClick: () -> Unit, hit: 
     val isCurrent = now.songId == song.id
     val live = PluginJson.isLive(song)
     val scheme = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().background(if (isCurrent) scheme.primary.copy(alpha = 0.08f) else Color.Transparent).combinedClickable(onClick = click, onLongClick = longClick).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+    Row(Modifier.tvFocus(RoundedCornerShape(12.dp), 1.02f).fillMaxWidth().background(if (isCurrent) scheme.primary.copy(alpha = 0.08f) else Color.Transparent).combinedClickable(onClick = click, onLongClick = longClick).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
             Artwork(if (song.isOnline) PluginJson.artwork(song) else null, "歌曲封面", Modifier.fillMaxSize(), seed = song.album.ifBlank { song.title })
@@ -285,7 +325,7 @@ internal fun SongRow(song: Song, click: () -> Unit, longClick: () -> Unit, hit: 
             if (hit?.file != null) Text(highlight(song.fileName, hit.file), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
             PluginJson.albumRef(song)?.let { album ->
                 val open = LocalAlbumOpener.current
-                Text("查看专辑 ›", style = MaterialTheme.typography.labelSmall, color = scheme.primary, modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { song.pluginId?.let { open(it, album) } }.padding(vertical = 3.dp))
+                Text("查看专辑 ›", style = MaterialTheme.typography.labelSmall, color = scheme.primary, modifier = Modifier.tvFocus(RoundedCornerShape(6.dp)).clip(RoundedCornerShape(4.dp)).clickable { song.pluginId?.let { open(it, album) } }.padding(vertical = 3.dp))
             }
         }
         IconButton(onClick = longClick) { Icon(Icons.Default.MoreVert, "歌曲操作", tint = scheme.onSurfaceVariant) }
@@ -340,13 +380,13 @@ private fun SettingsScreen(vm: AppViewModel, openPlugin: (String) -> Unit) {
             }
         }
     }
-    Column(Modifier.fillMaxSize()) {
+    CenteredColumn(720.dp) {
         ScreenHeader("设置")
         LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
             item {
                 SettingsGroup("音乐库") {
                     SettingsRow("添加音乐文件夹", subtitle = "使用系统文件选择器，可添加多个文件夹", icon = AppIcons.CreateNewFolder, onClick = {
-                        picker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION))
+                        context.safeLaunch { picker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)) }
                     })
                     folders.forEach { folder -> key(folder.uri) {
                         SettingsDivider()
@@ -384,7 +424,7 @@ private fun SettingsScreen(vm: AppViewModel, openPlugin: (String) -> Unit) {
 @Composable
 fun TextInputDialog(title: String, label: String, initial: String, dismiss: () -> Unit, confirm: (String) -> Unit) {
     var value by remember { mutableStateOf(initial) }
-    AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = { OutlinedTextField(value, { value = it }, label = { Text(label) }, singleLine = true) },
+    AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = { OutlinedTextField(value, { value = it }, label = { Text(label) }, singleLine = true, modifier = Modifier.tvTextField()) },
         confirmButton = { TextButton(onClick = { confirm(value) }, enabled = value.isNotBlank()) { Text("确定") } }, dismissButton = { TextButton(onClick = dismiss) { Text("取消") } })
 }
 

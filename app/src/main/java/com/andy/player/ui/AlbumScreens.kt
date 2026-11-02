@@ -4,6 +4,9 @@ package com.andy.player.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -28,7 +31,7 @@ val LocalAlbumOpener = staticCompositionLocalOf<(String, Album) -> Unit> { { _, 
 
 @Composable
 fun AlbumRow(album: Album, open: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.tvFocus(RoundedCornerShape(14.dp), 1.02f).fillMaxWidth().clickable(onClick = open).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Artwork(album.artwork, album.title, Modifier.size(56.dp), seed = album.title, shape = RoundedCornerShape(12.dp))
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(album.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -41,7 +44,7 @@ fun AlbumRow(album: Album, open: () -> Unit) {
 /** Square card used in horizontal carousels. */
 @Composable
 fun AlbumCard(album: Album, open: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.width(136.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = open)) {
+    Column(Modifier.tvFocus(RoundedCornerShape(16.dp)).then(modifier).width(136.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = open)) {
         Artwork(album.artwork, album.title, Modifier.size(136.dp), seed = album.title, shape = RoundedCornerShape(16.dp))
         Text(album.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, start = 2.dp))
         Text(album.artist.ifBlank { if (album.count > 0) "${album.count} 首" else "合集" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp))
@@ -60,24 +63,26 @@ fun AlbumDetailScreen(root: AppViewModel, pluginId: String, initial: Album, back
     val open = LocalAlbumOpener.current
     var selected by remember { mutableStateOf<Song?>(null) }
     var adding by remember { mutableStateOf<List<Song>?>(null) }
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader("专辑详情", onBack = back)
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        LazyColumn(Modifier.fillMaxSize()) {
-            item { Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.Bottom) {
+    val expanded = LocalLayout.current.expanded
+    val infoPane: @Composable () -> Unit = {
+        Column {
+            Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.Bottom) {
                 Artwork(album.artwork, album.title, Modifier.size(132.dp), seed = album.title, shape = RoundedCornerShape(20.dp))
                 Column(Modifier.weight(1f).padding(start = 16.dp)) {
                     Text(album.title, style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     Text(album.artist, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     Text(if (album.count > 0) "${album.count} 首 · 已加载 ${songs.size} 首" else "已加载 ${songs.size} 首", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
                 }
-            } }
-            if (album.description.isNotBlank()) item { Text(album.description, modifier = Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            item { Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            }
+            if (album.description.isNotBlank()) Text(album.description, modifier = Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = { vm.allSongs { root.container.player.play(it) } }, enabled = !loading && songs.isNotEmpty(), modifier = Modifier.weight(1f).height(44.dp)) { Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(4.dp)); Text("播放全部") }
                 FilledTonalButton(onClick = { vm.allSongs { adding = it } }, enabled = !loading && songs.isNotEmpty(), modifier = Modifier.height(44.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { Icon(AppIcons.PlaylistAdd, null); Spacer(Modifier.width(4.dp)); Text("加歌单") }
                 FilledTonalButton(onClick = { vm.allSongs { root.downloadAll(it) } }, enabled = !loading && songs.isNotEmpty() && songs.none(PluginJson::isLive), modifier = Modifier.height(44.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { Icon(AppIcons.Download, null); Spacer(Modifier.width(4.dp)); Text("下载") }
-            } }
+            }
+        }
+    }
+    val listContent: LazyListScope.() -> Unit = {
             error?.let { item { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) } }
             items(albums, key = { "album:${it.id}" }) { child -> AlbumRow(child) { open(pluginId, child) } }
             items(songs, key = { it.id }) { song -> SongRow(song, { root.container.player.play(songs, songs.indexOf(song)) }, { selected = song }) }
@@ -85,7 +90,14 @@ fun AlbumDetailScreen(root: AppViewModel, pluginId: String, initial: Album, back
                 if (hasMore) TextButton(onClick = { vm.loadNext() }, enabled = !loading) { Text(if (error == null) "加载更多" else "重试") }
                 else Text("已加载全部", style = MaterialTheme.typography.labelSmall)
             } }
-        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader("专辑详情", onBack = back)
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (expanded) Row(Modifier.fillMaxSize()) {
+            Column(Modifier.width(380.dp).fillMaxHeight().verticalScroll(rememberScrollState())) { infoPane() }
+            LazyColumn(Modifier.weight(1f).fillMaxHeight(), content = listContent)
+        } else LazyColumn(Modifier.fillMaxSize()) { item { infoPane() }; listContent() }
     }
     selected?.let { SongActions(root, it, null) { selected = null } }
     adding?.let { list -> AddSongsToPlaylistDialog(root, list) { adding = null } }
@@ -153,7 +165,7 @@ fun QualityDialog(vm: AppViewModel, song: Song?, pluginId: String, preferenceOnl
                 }
             }
             if (preferenceOnly) {
-                OutlinedTextField(manual, { manual = it }, singleLine = true, label = { Text("自定义音质 ID（可选）") })
+                OutlinedTextField(manual, { manual = it }, singleLine = true, modifier = Modifier.tvTextField(), label = { Text("自定义音质 ID（可选）") })
                 TextButton(onClick = { choose(manual.ifBlank { "highest" }) }) { Text("保存默认音质") }
             }
         }

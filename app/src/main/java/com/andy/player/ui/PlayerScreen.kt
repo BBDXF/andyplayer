@@ -35,6 +35,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -85,7 +87,7 @@ private fun SongArt(song: Song, bitmap: Bitmap?, modifier: Modifier, shape: andr
 }
 
 @Composable
-fun MiniPlayer(vm: AppViewModel, open: () -> Unit) {
+fun MiniPlayer(vm: AppViewModel, open: () -> Unit, modifier: Modifier = Modifier) {
     val song by vm.container.player.current.collectAsStateWithLifecycle()
     val playing by vm.container.player.isPlaying.collectAsStateWithLifecycle()
     val position by vm.container.player.position.collectAsStateWithLifecycle()
@@ -95,7 +97,7 @@ fun MiniPlayer(vm: AppViewModel, open: () -> Unit) {
         val cover = rememberLocalCover(current, 256)
         val scheme = MaterialTheme.colorScheme
         Surface(shape = RoundedCornerShape(20.dp), color = scheme.surfaceContainerHighest, shadowElevation = 10.dp,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(RoundedCornerShape(20.dp)).clickable(onClick = open)) {
+            modifier = Modifier.tvFocus(RoundedCornerShape(20.dp), 1.02f).then(modifier).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(RoundedCornerShape(20.dp)).clickable(onClick = open)) {
             Box {
                 Row(Modifier.height(60.dp).padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     SongArt(current, cover, Modifier.size(44.dp))
@@ -106,7 +108,7 @@ fun MiniPlayer(vm: AppViewModel, open: () -> Unit) {
                             Text(current.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                         }
                     }
-                    IconButton(onClick = { vm.container.player.togglePlay() }, Modifier.size(42.dp).clip(CircleShape).background(scheme.primary)) {
+                    IconButton(onClick = { vm.container.player.togglePlay() }, Modifier.size(48.dp).clip(CircleShape).background(scheme.primary)) {
                         Icon(if (playing) AppIcons.Pause else Icons.Default.PlayArrow, if (playing) "暂停" else "播放", tint = scheme.onPrimary)
                     }
                     IconButton(onClick = { vm.container.player.next() }) { Icon(AppIcons.SkipNext, "下一首") }
@@ -162,26 +164,30 @@ private fun FullPlayerContent(vm: AppViewModel, back: () -> Unit) {
     val scope = rememberCoroutineScope()
     val pager = rememberPagerState { if (live) 1 else 2 }
     val cover = rememberLocalCover(song, 1024)
+    val playFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(song != null) { if (song != null) runCatching { playFocus.requestFocus() } }
     val lyrics by produceState<List<LrcLine>>(emptyList(), song?.id, lyricsVersion) {
         value = emptyList()
         lyricSearching = true
         try { song?.let { value = vm.container.lyrics.load(it, force = lyricsVersion > 0) } }
         finally { lyricSearching = false }
     }
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth > maxHeight && maxWidth >= 560.dp
+        val tall = maxHeight >= 520.dp
         PlayerBackdrop(song, cover)
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Vertical))) {
+            Row(Modifier.fillMaxWidth().height(if (wide) 56.dp else 52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = back) { Icon(Icons.Default.KeyboardArrowDown, "返回", Modifier.size(30.dp)) }
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    if (live) Text("正在直播", style = MaterialTheme.typography.titleSmall)
+                    if (live || wide) Text(if (live) "正在直播" else "正在播放", style = MaterialTheme.typography.titleSmall)
                     else listOf("封面", "歌词").forEachIndexed { i, t ->
                         val on = pager.currentPage == i
                         Text(t, style = MaterialTheme.typography.titleSmall, color = Color.White.copy(alpha = if (on) 1f else 0.5f), fontWeight = if (on) FW.Bold else FW.Medium,
-                            modifier = Modifier.clip(CircleShape).clickable { scope.launch { pager.animateScrollToPage(i) } }.padding(horizontal = 14.dp, vertical = 6.dp))
+                            modifier = Modifier.tvFocus(CircleShape).clip(CircleShape).clickable { scope.launch { pager.animateScrollToPage(i) } }.padding(horizontal = 14.dp, vertical = 12.dp))
                     }
                 }
-                if (!live && pager.currentPage == 1) IconButton(onClick = { lyricsVersion++ }, enabled = !lyricSearching) { Icon(Icons.Default.Refresh, "重新搜索歌词") }
+                if (!live && (wide || pager.currentPage == 1)) IconButton(onClick = { lyricsVersion++ }, enabled = !lyricSearching) { Icon(Icons.Default.Refresh, "重新搜索歌词") }
                 IconButton(onClick = { showQueue = true }) { Icon(AppIcons.QueueMusicMirrored, "播放队列") }
                 IconButton(onClick = { menuSong = song }, enabled = song != null) { Icon(Icons.Default.MoreVert, "歌曲操作") }
             }
@@ -189,35 +195,26 @@ private fun FullPlayerContent(vm: AppViewModel, back: () -> Unit) {
             if (current == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { EmptyHint("还没有正在播放的歌曲") }
             } else {
-                HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), userScrollEnabled = !live) { page ->
-                    if (page == 0) Box(Modifier.fillMaxSize().padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
-                        SongArt(current, cover, Modifier.fillMaxWidth().aspectRatio(1f).shadow(28.dp, RoundedCornerShape(24.dp)), RoundedCornerShape(24.dp))
-                    } else Box(Modifier.fillMaxSize().padding(horizontal = 28.dp), contentAlignment = Alignment.Center) {
-                        if (lyricSearching) CircularProgressIndicator(color = Color.White)
-                        else LyricsView(lyrics, position, showTranslation) { player.seek(it) }
-                    }
-                }
-                if (!live) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.Center) {
-                    repeat(2) { i -> Box(Modifier.padding(3.dp).size(if (pager.currentPage == i) 14.dp else 6.dp, 6.dp).clip(CircleShape).background(Color.White.copy(alpha = if (pager.currentPage == i) 0.9f else 0.35f))) }
-                }
-                Column(Modifier.padding(horizontal = 28.dp)) {
-                    Spacer(Modifier.height(14.dp))
-                    Text(current.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(current.artist + if (current.album.isBlank()) "" else " · ${current.album}", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Row(Modifier.padding(top = 8.dp).heightIn(min = 26.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (live) Badge("直播")
-                        else if (current.pluginId != null) {
-                            val canPick = vm.container.plugins.supports(current.pluginId, "getQualities")
-                            Row(Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.14f)).clickable(enabled = canPick) { showQuality = true }.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(AppIcons.GraphicEq, null, Modifier.size(14.dp))
-                                Text(" ${quality?.label ?: "解析中 / 默认"}", style = MaterialTheme.typography.labelMedium)
-                                if (canPick) Icon(Icons.Default.ArrowDropDown, null, Modifier.size(16.dp))
+                val info: @Composable () -> Unit = {
+                    Column {
+                        Text(current.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(current.artist + if (current.album.isBlank()) "" else " · ${current.album}", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(Modifier.padding(top = 8.dp).heightIn(min = 26.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (live) Badge("直播")
+                            else if (current.pluginId != null) {
+                                val canPick = vm.container.plugins.supports(current.pluginId, "getQualities")
+                                Row(Modifier.tvFocus(CircleShape).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)).clickable(enabled = canPick) { showQuality = true }.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(AppIcons.GraphicEq, null, Modifier.size(14.dp))
+                                    Text(" ${quality?.label ?: "解析中 / 默认"}", style = MaterialTheme.typography.labelMedium)
+                                    if (canPick) Icon(Icons.Default.ArrowDropDown, null, Modifier.size(16.dp))
+                                }
+                                if (preview) Badge("仅试听片段", filled = false, color = Color(0xFFFFB74D))
                             }
-                            if (preview) Badge("仅试听片段", filled = false, color = Color(0xFFFFB74D))
                         }
                     }
-                    Spacer(Modifier.height(10.dp))
-                    if (!live) {
+                }
+                val seekBar: @Composable () -> Unit = {
+                    if (!live) Column {
                         Slider(value = dragging ?: position.toFloat().coerceIn(0f, duration.coerceAtLeast(1).toFloat()), onValueChange = { dragging = it },
                             valueRange = 0f..duration.coerceAtLeast(1).toFloat(), enabled = duration > 0,
                             colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = 0.25f), disabledThumbColor = Color.White.copy(alpha = 0.4f), disabledActiveTrackColor = Color.White.copy(alpha = 0.4f), disabledInactiveTrackColor = Color.White.copy(alpha = 0.15f)),
@@ -227,12 +224,47 @@ private fun FullPlayerContent(vm: AppViewModel, back: () -> Unit) {
                             Text(if (duration > 0) formatTime(duration) else "未知时长", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.65f))
                         }
                     }
-                    Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        IconToggleButton(checked = shuffle, onCheckedChange = { player.toggleShuffle() }) { Icon(AppIcons.Shuffle, if (shuffle) "关闭随机播放" else "开启随机播放", tint = if (shuffle) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.7f)) }
-                        IconButton(onClick = { player.previous() }, Modifier.size(52.dp)) { Icon(AppIcons.SkipPrevious, "上一首", Modifier.size(38.dp)) }
-                        IconButton(onClick = { player.togglePlay() }, Modifier.size(70.dp).clip(CircleShape).background(Color.White)) { Icon(if (playing) AppIcons.Pause else Icons.Default.PlayArrow, if (playing) "暂停" else "播放", Modifier.size(40.dp), tint = Color(0xFF0D0D12)) }
-                        IconButton(onClick = { player.next() }, Modifier.size(52.dp)) { Icon(AppIcons.SkipNext, "下一首", Modifier.size(38.dp)) }
-                        IconButton(onClick = { player.cycleRepeat() }) { Icon(if (repeat == Player.REPEAT_MODE_ONE) AppIcons.RepeatOne else AppIcons.Repeat, when (repeat) { Player.REPEAT_MODE_ONE -> "单曲循环"; Player.REPEAT_MODE_ALL -> "列表循环"; else -> "循环关闭" }, tint = if (repeat == Player.REPEAT_MODE_OFF) Color.White.copy(alpha = 0.7f) else MaterialTheme.colorScheme.primary) }
+                }
+                val controls: @Composable () -> Unit = {
+                    Row(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = if (wide) 8.dp else 14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        IconToggleButton(checked = shuffle, onCheckedChange = { player.toggleShuffle() }, Modifier.size(52.dp)) { Icon(AppIcons.Shuffle, if (shuffle) "关闭随机播放" else "开启随机播放", tint = if (shuffle) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.7f)) }
+                        IconButton(onClick = { player.previous() }, Modifier.size(56.dp)) { Icon(AppIcons.SkipPrevious, "上一首", Modifier.size(38.dp)) }
+                        IconButton(onClick = { player.togglePlay() }, Modifier.focusRequester(playFocus).size(if (wide && !tall) 64.dp else 70.dp).clip(CircleShape).background(Color.White)) { Icon(if (playing) AppIcons.Pause else Icons.Default.PlayArrow, if (playing) "暂停" else "播放", Modifier.size(40.dp), tint = Color(0xFF0D0D12)) }
+                        IconButton(onClick = { player.next() }, Modifier.size(56.dp)) { Icon(AppIcons.SkipNext, "下一首", Modifier.size(38.dp)) }
+                        IconButton(onClick = { player.cycleRepeat() }, Modifier.size(52.dp)) { Icon(if (repeat == Player.REPEAT_MODE_ONE) AppIcons.RepeatOne else AppIcons.Repeat, when (repeat) { Player.REPEAT_MODE_ONE -> "单曲循环"; Player.REPEAT_MODE_ALL -> "列表循环"; else -> "循环关闭" }, tint = if (repeat == Player.REPEAT_MODE_OFF) Color.White.copy(alpha = 0.7f) else MaterialTheme.colorScheme.primary) }
+                    }
+                }
+                val lyricsPane: @Composable () -> Unit = {
+                    if (live) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("直播中 · 无歌词", color = Color.White.copy(alpha = 0.5f), style = MaterialTheme.typography.titleMedium) }
+                    else if (lyricSearching) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) }
+                    else LyricsView(lyrics, position, showTranslation) { player.seek(it) }
+                }
+                if (wide) Row(Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+                            val side = minOf(maxWidth, maxHeight)
+                            SongArt(current, cover, Modifier.size(side).shadow(24.dp, RoundedCornerShape(20.dp)), RoundedCornerShape(20.dp))
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        info()
+                        if (tall) { Spacer(Modifier.height(6.dp)); seekBar(); controls() } else Spacer(Modifier.height(8.dp))
+                    }
+                    Column(Modifier.weight(1.1f).fillMaxHeight()) {
+                        Box(Modifier.weight(1f).fillMaxWidth()) { lyricsPane() }
+                        if (!tall) { seekBar(); controls() }
+                    }
+                } else {
+                    HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), userScrollEnabled = !live) { page ->
+                        if (page == 0) Box(Modifier.fillMaxSize().padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
+                            SongArt(current, cover, Modifier.fillMaxWidth().aspectRatio(1f).shadow(28.dp, RoundedCornerShape(24.dp)), RoundedCornerShape(24.dp))
+                        } else Box(Modifier.fillMaxSize().padding(horizontal = 28.dp), contentAlignment = Alignment.Center) { lyricsPane() }
+                    }
+                    if (!live) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.Center) {
+                        repeat(2) { i -> Box(Modifier.padding(3.dp).size(if (pager.currentPage == i) 14.dp else 6.dp, 6.dp).clip(CircleShape).background(Color.White.copy(alpha = if (pager.currentPage == i) 0.9f else 0.35f))) }
+                    }
+                    Column(Modifier.padding(horizontal = 28.dp)) {
+                        Spacer(Modifier.height(14.dp))
+                        info(); Spacer(Modifier.height(10.dp)); seekBar(); controls()
                     }
                 }
             }
@@ -245,7 +277,7 @@ private fun FullPlayerContent(vm: AppViewModel, back: () -> Unit) {
             itemsIndexed(queue) { index, item ->
                 val cur = item.id == song?.id
                 ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent), headlineContent = { Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (cur) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) }, supportingContent = { Text(item.artist, maxLines = 1) },
-                    leadingContent = { if (cur) EqualizerBars(playing) else Text("${index + 1}", color = MaterialTheme.colorScheme.onSurfaceVariant) }, trailingContent = { IconButton(onClick = { showQueue = false; menuSong = item }) { Icon(Icons.Default.MoreVert, "歌曲操作") } }, modifier = Modifier.clickable { player.select(index); showQueue = false })
+                    leadingContent = { if (cur) EqualizerBars(playing) else Text("${index + 1}", color = MaterialTheme.colorScheme.onSurfaceVariant) }, trailingContent = { IconButton(onClick = { showQueue = false; menuSong = item }) { Icon(Icons.Default.MoreVert, "歌曲操作") } }, modifier = Modifier.tvFocus(RoundedCornerShape(12.dp), 1.02f).clickable { player.select(index); showQueue = false })
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -265,7 +297,7 @@ private fun LyricsView(lines: List<LrcLine>, position: Long, showTranslation: Bo
         itemsIndexed(lines) { index, line ->
             val on = index == current
             val color by animateColorAsState(if (on) Color.White else Color.White.copy(alpha = 0.42f), label = "lyric")
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { seek(line.timeMs) }.padding(vertical = 2.dp)) {
+            Column(Modifier.fillMaxWidth().focusProperties { canFocus = false }.clip(RoundedCornerShape(10.dp)).clickable { seek(line.timeMs) }.padding(vertical = 2.dp)) {
                 Text(line.text.ifEmpty { "♪" }, color = color, fontWeight = if (on) FW.Bold else FW.SemiBold, fontSize = if (on) 26.sp else 19.sp, lineHeight = if (on) 34.sp else 26.sp)
                 if (showTranslation) line.translation?.let { Text(it, modifier = Modifier.padding(top = 4.dp), fontSize = if (on) 15.sp else 13.sp, color = Color.White.copy(alpha = if (on) 0.75f else 0.32f)) }
             }

@@ -63,7 +63,7 @@ fun PluginDetailScreen(vm: AppViewModel, id: String, back: () -> Unit) {
         ready = true
         if (!failedLoad) refreshInfo()
     }
-    Column(Modifier.fillMaxSize()) {
+    CenteredColumn(720.dp) {
         ScreenHeader(plugin?.metadata?.name ?: "插件配置", onBack = back)
         if (busy || !ready || infoLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (plugin == null) EmptyHint("插件不存在或正在初始化")
@@ -145,5 +145,5 @@ private fun ConfigInput(value: String, changed: (String) -> Unit, label: String,
         visualTransformation = if (secret && !visible) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text),
         trailingIcon = { if (secret) IconButton(onClick = { visible = !visible }) { Icon(if (visible) AppIcons.VisibilityOff else AppIcons.Visibility, if (visible) "隐藏内容" else "显示内容") } },
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+        modifier = Modifier.tvTextField().fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
 }

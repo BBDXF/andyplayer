@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -50,13 +51,13 @@ fun OnlineScreen(vm: AppViewModel) {
         currentPlugin?.metadata?.capabilities?.contains(method) == true
     }
     val opener = LocalAlbumOpener.current
-    var linkText by remember(selectedId) { mutableStateOf("") }
+    var linkText by rememberSaveable(selectedId) { mutableStateOf("") }
     var linkBusy by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Song?>(null) }
     LaunchedEffect(plugins.map { it.metadata.id }) {
         if (plugins.none { it.metadata.id == selectedId }) vm.selectOnlinePlugin(plugins.firstOrNull()?.metadata?.id)
     }
-    Column(Modifier.fillMaxSize()) {
+    CenteredColumn(960.dp) {
         ScreenHeader("在线音乐")
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(plugins.sortedByDescending { it.builtin }, key = { it.metadata.id }) { plugin ->
@@ -69,7 +70,7 @@ fun OnlineScreen(vm: AppViewModel) {
                 vm.onlineSection.value = sections[i].first; vm.loadOnline(reset = true)
             })
             if (section == "link") {
-                OutlinedTextField(linkText, { linkText = it }, label = { Text(if (selectedId == "builtin.radio.cn") "HTTP/HTTPS 直播流地址" else "分享链接") }, placeholder = { Text(if (selectedId == "builtin.radio.cn") "https://… .m3u8 / .mp3 / .aac" else "歌曲 / 专辑 / 收藏夹 / 合集 URL") }, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().padding(16.dp))
+                OutlinedTextField(linkText, { linkText = it }, label = { Text(if (selectedId == "builtin.radio.cn") "HTTP/HTTPS 直播流地址" else "分享链接") }, placeholder = { Text(if (selectedId == "builtin.radio.cn") "https://… .m3u8 / .mp3 / .aac" else "歌曲 / 专辑 / 收藏夹 / 合集 URL") }, shape = MaterialTheme.shapes.large, modifier = Modifier.tvTextField().fillMaxWidth().padding(16.dp))
                 Button(onClick = { selectedId?.let { id -> vm.action {
                     linkBusy = true
                     try {
@@ -95,7 +96,7 @@ fun OnlineScreen(vm: AppViewModel) {
                             TextField(query, { vm.onlineQuery.value = it }, placeholder = { Text(if (selectedId == "builtin.radio.cn") "搜索电台名称" else "搜索名称") }, singleLine = true, shape = CircleShape,
                                 leadingIcon = { Icon(Icons.Default.Search, null) },
                                 colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                                modifier = Modifier.weight(1f))
+                                modifier = Modifier.tvTextField().weight(1f))
                             TextButton(onClick = { vm.loadOnline(reset = true) }, enabled = !loading && query.isNotBlank()) { Text("搜索") }
                         } }
                         if (currentPlugin?.metadata?.searchTypes.orEmpty().size > 1) item { Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -152,7 +153,7 @@ fun PluginSettings(vm: AppViewModel, openDetail: (String) -> Unit = {}) {
     }
     Column(Modifier.fillMaxWidth()) {
         SettingsGroup("插件", hint = "插件可访问网络并执行 JavaScript，仅导入可信来源。") {
-            SettingsRow("导入 .js 插件", icon = AppIcons.UploadFile, enabled = !busy, onClick = { picker.launch(arrayOf("*/*")) })
+            SettingsRow("导入 .js 插件", icon = AppIcons.UploadFile, enabled = !busy, onClick = { context.safeLaunch { picker.launch(arrayOf("*/*")) } })
             SettingsDivider()
             SettingsRow("安装示例插件", icon = AppIcons.Extension, enabled = !busy, onClick = { vm.action { busy = true; try { vm.container.plugins.installSamples(); vm.message.value = "示例插件已安装" } finally { busy = false } } })
             SettingsDivider()
@@ -174,7 +175,7 @@ fun PluginSettings(vm: AppViewModel, openDetail: (String) -> Unit = {}) {
             SettingsRow("显示翻译", subtitle = "译文在原文下方显示；关闭不影响歌词缓存", icon = AppIcons.Translate, trailing = { Switch(showTranslation, { vm.container.lyricsSettings.setShowTranslation(it) }) })
         }
         SettingsGroup("下载") {
-            SettingsRow("下载目录", subtitle = folder?.let(Uri::decode) ?: "尚未设置，首次下载时选择", icon = AppIcons.Download, onClick = { folderPicker.launch(treeIntent()) }, trailing = { Text("选择", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) })
+            SettingsRow("下载目录", subtitle = folder?.let(Uri::decode) ?: "尚未设置，首次下载时选择", icon = AppIcons.Download, onClick = { context.safeLaunch { folderPicker.launch(treeIntent()) } }, trailing = { Text("选择", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) })
             downloads.takeLast(10).reversed().forEach { work ->
                 SettingsDivider()
                 val title = work.progress.getString("title") ?: work.outputData.getString("title") ?: "音乐下载"
@@ -243,5 +244,5 @@ fun DownloadFolderPicker(vm: AppViewModel) {
         } } else vm.cancelPendingDownloads()
     }
     pending?.let { song -> AlertDialog(onDismissRequest = { vm.cancelPendingDownloads() }, title = { Text("选择下载目录") }, text = { Text("下载「${song.title}」等所选歌曲前请选择可写文件夹。该目录会自动加入音乐库。") },
-        confirmButton = { TextButton(onClick = { picker.launch(treeIntent()) }) { Text("选择文件夹") } }, dismissButton = { TextButton(onClick = { vm.cancelPendingDownloads() }) { Text("取消") } }) }
+        confirmButton = { TextButton(onClick = { context.safeLaunch { picker.launch(treeIntent()) } }) { Text("选择文件夹") } }, dismissButton = { TextButton(onClick = { vm.cancelPendingDownloads() }) { Text("取消") } }) }
 }
