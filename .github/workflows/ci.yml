@@ -71,7 +71,7 @@ jobs:
             -PappVersionName=${{ steps.ver.outputs.name }} \
             -PappVersionCode=${{ steps.ver.outputs.code }}
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk "dist/AndyPlayer-${{ steps.ver.outputs.name }}.apk"
+          cp app/build/outputs/apk/release/AndyPlayer-*-release.apk "dist/AndyPlayer-${{ steps.ver.outputs.name }}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
