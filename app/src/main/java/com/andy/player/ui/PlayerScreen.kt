@@ -138,8 +138,15 @@ private fun PlayerBackdrop(song: Song?, bitmap: Bitmap?) {
     }
 }
 
+/**
+ * The player always draws a dark, cover-tinted backdrop, so force the dark scheme *and* a light content color.
+ * MaterialTheme alone doesn't reset LocalContentColor, which otherwise leaks the light theme's near-black
+ * onSurface into every Text/Icon without an explicit color (mixed black/white controls in light mode).
+ */
 @Composable
-fun FullPlayerScreen(vm: AppViewModel, back: () -> Unit) = MaterialTheme(colorScheme = AndyDark, typography = AndyTypography, shapes = AndyShapes) { FullPlayerContent(vm, back) }
+fun FullPlayerScreen(vm: AppViewModel, back: () -> Unit) = MaterialTheme(colorScheme = AndyDark, typography = AndyTypography, shapes = AndyShapes) {
+    CompositionLocalProvider(LocalContentColor provides Color.White) { FullPlayerContent(vm, back) }
+}
 
 @Composable
 private fun FullPlayerContent(vm: AppViewModel, back: () -> Unit) {
