@@ -54,6 +54,28 @@ class LyricsPluginsTest {
         assertEquals("-1", PluginScriptHarness.evaluate(null, "lyricTools.score(wanted,{title:'Song',artist:'甲/乙',durationMs:71001})", fixture))
         assertEquals("甲、乙", PluginScriptHarness.evaluate(null, "lyricTools.best(wanted,[wrong,live,exact]).artist", fixture))
     }
+    @Test fun messyTitleMatchesWhenCandidateTitleAndArtistAppearInOriginal() {
+        val fixture = """
+            var wanted={title:'黄昏',artist:'周传雄',rawTitle:'周传雄 《黄昏》 完整版',rawArtist:'某UP主',durationMs:345000};
+            var raw={title:'周传雄 《黄昏》 完整版',artist:'某UP主',rawTitle:'周传雄 《黄昏》 完整版',durationMs:345000};
+            var right={title:'黄昏',artist:'周传雄',durationMs:344000};
+            var cover={title:'黄昏',artist:'某翻唱',durationMs:345000};
+            var tooLong={title:'黄昏',artist:'周传雄',durationMs:400000};
+            var single={title:'昏',artist:'周传雄',durationMs:345000};
+        """.trimIndent()
+        // Cleaned input: exact match.
+        assertEquals("周传雄", PluginScriptHarness.evaluate(null, "lyricTools.best(wanted,[cover,right]).artist", fixture))
+        // Uncleaned input (third-party caller / raw fallback): containment rule still finds it, prefers the real artist.
+        assertEquals("周传雄", PluginScriptHarness.evaluate(null, "lyricTools.best(raw,[cover,right]).artist", fixture))
+        // Guards: duration still rejects; 1-char titles never match by containment.
+        assertEquals("null", PluginScriptHarness.evaluate(null, "String(lyricTools.best(raw,[tooLong,single]))", fixture))
+        // 完整版-style tags on candidates are not treated as a different version.
+        assertEquals("true", PluginScriptHarness.evaluate(null, "lyricTools.score(wanted,{title:'黄昏(完整版)',artist:'周传雄',durationMs:345000})>0.95", fixture))
+    }
+    @Test fun queriesSkipUnknownArtistAndEndWithRawTitle() {
+        assertEquals("黄昏 周传雄|黄昏|周传雄 《黄昏》 完整版", PluginScriptHarness.evaluate(null, "lyricTools.queries({title:'黄昏',artist:'周传雄',rawTitle:'周传雄 《黄昏》 完整版'}).join('|')"))
+        assertEquals("夜曲", PluginScriptHarness.evaluate(null, "lyricTools.queries({title:'夜曲',artist:'未知歌手',rawTitle:'夜曲'}).join('|')"))
+    }
     @Test fun mergingKeepsMainBeforeTranslationAndNormalizesPrecision() {
         val text = PluginScriptHarness.evaluate(null, "lyricTools.merge('[00:01.1]main\\n[00:02]next','[00:01.100]译文\\n[00:02.05]下一行')")
         val parsed = LrcParser.parse(text)

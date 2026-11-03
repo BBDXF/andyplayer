@@ -20,36 +20,49 @@ class LyricsRepository(private val context: Context, private val plugins: Plugin
             val local = loadLocal(song)
             if (local.isNotEmpty()) return@withContext local
         }
+        // A forced online refresh that finds nothing must not hide an existing local .lrc.
+        loadOnline(song, force).ifEmpty { if (force) loadLocal(song) else emptyList() }
+    }
+
+    private suspend fun loadOnline(song: Song, force: Boolean): List<LrcLine> {
         val key = MessageDigest.getInstance("SHA-256").digest((song.title + "\u0000" + song.artist).toByteArray()).joinToString("") { "%02x".format(it) }
         val own = song.pluginId?.takeIf { id -> song.isOnline && plugins.supports(id, "getLyric") && plugins.plugins.value.any { it.metadata.id == id && it.enabled } }
         if (own != null) {
             val suffix = MessageDigest.getInstance("SHA-256").digest(own.toByteArray()).joinToString("") { "%02x".format(it) }.take(12)
             val ownFile = File(cache, "$key.$suffix.lrc")
             if (force) ownFile.delete()
-            else if (ownFile.exists()) runCatching { LrcParser.parse(ownFile.readText()) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
+            else if (ownFile.exists()) runCatching { LrcParser.parse(ownFile.readText()) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return it }
             try {
                 val text = plugins.lyric(own, song)
                 if (text != null) {
                     val lines = LrcParser.parse(text)
-                    if (lines.isNotEmpty()) { saveCache(ownFile, text); return@withContext lines }
+                    if (lines.isNotEmpty()) { saveCache(ownFile, text); return lines }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { plugins.log(own, "警告", "来源插件歌词不可用：${e.localizedMessage}") }
         }
         val file = File(cache, "$key.lrc")
-        if (force) file.delete()
-        else if (file.exists()) runCatching { LrcParser.parse(file.readText()) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
-        for (plugin in plugins.orderedLyrics()) {
+        val miss = File(cache, "$key.none")
+        if (force) { file.delete(); miss.delete() }
+        else if (file.exists()) runCatching { LrcParser.parse(file.readText()) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return it }
+        // Recently confirmed "no lyrics anywhere": skip hitting every plugin again on each play.
+        if (miss.exists() && System.currentTimeMillis() - miss.lastModified() < MISS_TTL_MS) return emptyList()
+        val candidates = plugins.orderedLyrics()
+        var failed = false
+        for (plugin in candidates) {
             try {
                 val text = plugins.lyric(plugin.metadata.id, song) ?: continue
                 val lines = LrcParser.parse(text)
                 if (lines.isEmpty()) continue
                 saveCache(file, text)
-                return@withContext lines
+                miss.delete()
+                return lines
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { plugins.log(plugin.metadata.id, "警告", "歌词搜索失败：${e.localizedMessage}") }
+            catch (e: Exception) { failed = true; plugins.log(plugin.metadata.id, "警告", "歌词搜索失败：${e.localizedMessage}") }
         }
-        emptyList()
+        // Only remember a miss when every plugin answered cleanly (not on network/interface errors).
+        if (candidates.isNotEmpty() && !failed) runCatching { saveCache(miss, "") }
+        return emptyList()
     }
 
     private fun saveCache(file: File, text: String) {
@@ -86,6 +99,8 @@ class LyricsRepository(private val context: Context, private val plugins: Plugin
     }
 
     companion object {
+        /** How long a "no lyrics found" result suppresses re-searching (manual refresh always bypasses it). */
+        private const val MISS_TTL_MS = 3L * 24 * 60 * 60 * 1000
         fun decode(bytes: ByteArray): String = try {
             Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")

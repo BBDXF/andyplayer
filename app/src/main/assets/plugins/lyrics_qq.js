@@ -10,8 +10,8 @@ function qqSearch(query){
   }catch(error){console.warn('QQ 搜索降级',String(error));}
   var fallback=http.get('https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w='+encodeURIComponent(query)+'&p=1&n=20&format=json',qqHeaders());if(fallback.status!==200)throw new Error('QQ 歌词搜索 HTTP '+fallback.status);var value=qqParse(fallback.body);if(value.code!==0)throw new Error('QQ 歌词搜索接口不可用');return qqCandidates(value.data&&value.data.song&&value.data.song.list);
 }
-var plugin={id:'builtin.lyrics.qq',name:'QQ 音乐歌词',version:'1.1.0',author:'AndyPlayer',type:'lyrics',userVariables:[{key:'cookie',name:'QQ 音乐 Cookie',hint:'粘贴浏览器 Cookie（用于 musicu 登录搜索）',secret:true,multiline:true}],onConfigChanged:function(){},getLyric:function(song){
-  var queries=[song.title+' '+song.artist,song.title],candidate=null;
+var plugin={id:'builtin.lyrics.qq',name:'QQ 音乐歌词',version:'1.2.0',author:'AndyPlayer',type:'lyrics',userVariables:[{key:'cookie',name:'QQ 音乐 Cookie',hint:'粘贴浏览器 Cookie（用于 musicu 登录搜索）',secret:true,multiline:true}],onConfigChanged:function(){},getLyric:function(song){
+  var queries=lyricTools.queries(song),candidate=null;
   for(var i=0;i<queries.length;i++){candidate=lyricTools.best(song,qqSearch(queries[i]));if(candidate)break;}
   if(!candidate||!candidate.id)return null;
   var response=http.get('https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid='+encodeURIComponent(candidate.id)+'&format=json&nobase64=1&g_tk=5381&inCharset=utf8&outCharset=utf-8',qqHeaders());

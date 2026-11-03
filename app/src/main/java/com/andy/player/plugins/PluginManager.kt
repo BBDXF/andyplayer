@@ -259,7 +259,10 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
     suspend fun lyric(id: String, song: Song): String? {
         val own = id == song.pluginId && _plugins.value.any { it.metadata.id == id && it.metadata.type == "music" }
         val argument: Any = if (own) PluginJson.pluginArgument(song).asJsonObject.apply { addProperty("durationMs", song.durationMs) }
-            else mapOf("title" to song.title, "artist" to song.artist, "album" to song.album, "durationMs" to song.durationMs)
+            else com.andy.player.lyrics.TitleCleaner.clean(song.title, song.artist).let { q ->
+                // Plugins search with the cleaned title/artist; rawTitle/rawArtist let the matcher check the original name.
+                mapOf("title" to q.title, "artist" to q.artist, "album" to song.album, "durationMs" to song.durationMs, "rawTitle" to song.title, "rawArtist" to song.artist)
+            }
         val result = JsonParser.parseString(invoke(id, "getLyric", listOf(argument)))
         return if (result.isJsonNull) null else result.asString.takeIf { it.isNotBlank() }
     }

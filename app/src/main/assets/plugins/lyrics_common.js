@@ -1,5 +1,7 @@
 // Shared ES5 helpers injected by AndyPlayer before each plugin; no network at initialization.
 var lyricTools = (function() {
+  // Bracketed promo/quality tags that don't distinguish recordings (unlike Live/伴奏/Remix).
+  var VERSION_NOISE=/^(完整版|高音质|超高音质|高品质|无损|无损音质|官方版?|正式版|动态歌词版?|歌词版|带歌词|高清|mv|官方mv|hq|sq|hi-?res|lyrics?|officialvideo|officialaudio|audio)$/i;
   function entities(value) {
     var text=String(value||''), named={amp:'&',quot:'"',apos:"'",lt:'<',gt:'>',nbsp:' '};
     for(var pass=0;pass<2;pass++)text=text.replace(/&(#x[0-9a-f]+|#\d+|amp|quot|apos|lt|gt|nbsp);/gi,function(all,key){
@@ -9,7 +11,7 @@ var lyricTools = (function() {
     return text;
   }
   function normalize(value) {
-    var versions=[], text=entities(value).toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]|（[^）]*）|【[^】]*】/g,function(part){versions.push(part.replace(/[()\[\]（）【】\s]/g,''));return '';});
+    var versions=[], text=entities(value).toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]|（[^）]*）|【[^】]*】/g,function(part){var v=part.replace(/[()\[\]（）【】\s]/g,'');if(v&&!VERSION_NOISE.test(v))versions.push(v);return '';});
     text=text.replace(/[\s\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e，。！？；：、·…“”‘’《》〈〉「」『』—–]/g,'');
     return {text:text,versions:versions};
   }
@@ -32,6 +34,13 @@ var lyricTools = (function() {
     var overlap=(!wa.length||!ca.length)?0.5:wa.filter(function(n){return ca.indexOf(n)>=0;}).length/Math.max(wa.length,ca.length);
     var result=0.6*similarity(a.text,b.text)+0.3*overlap+0.1*duration;
     if(a.versions.join('|')!==b.versions.join('|'))result-=0.2;
+    // Messy titles ("周传雄《黄昏》完整版", B站 video names): accept a candidate whose title AND artist both appear
+    // verbatim in the original title. Both must be >=2 chars so short names can't match by accident.
+    if(wanted.rawTitle){
+      var raw=normalize(wanted.rawTitle).text;
+      var artistIn=ca.some(function(n){return n.length>=2&&raw.indexOf(n)>=0;});
+      if(artistIn&&b.text.length>=2&&raw.indexOf(b.text)>=0)result=Math.max(result,0.9+0.1*duration);
+    }
     return result;
   }
   function best(wanted,candidates) {
@@ -92,5 +101,14 @@ var lyricTools = (function() {
   function kuwoLrc(list) {
     return (list||[]).map(function(line){var seconds=Number(line.time);if(!isFinite(seconds)||seconds<0)return '';return entities(line.lineLyric||line.line_lyric||line.text||'').split(/\r?\n/).map(function(part){return stamp(seconds*1000)+part;}).join('\n');}).filter(function(line){return !!line;}).join('\n');
   }
-  return {entities:entities,normalize:normalize,artistList:artistList,similarity:similarity,score:score,best:best,parseJson:parseJson,pseudoJson:pseudoJson,stamp:stamp,parseLrc:parseLrc,merge:merge,kuwoLrc:kuwoLrc};
+  // Search keywords, most specific first; the untouched original title is the last resort.
+  function queries(song) {
+    var list=[], artist=artistList(song.artist).length?String(song.artist).trim():'';
+    function add(q){q=String(q||'').replace(/\s+/g,' ').trim();if(q&&list.indexOf(q)<0)list.push(q);}
+    if(artist)add(song.title+' '+artist);
+    add(song.title);
+    if(song.rawTitle&&normalize(song.rawTitle).text!==normalize(song.title).text)add(song.rawTitle);
+    return list;
+  }
+  return {queries:queries,entities:entities,normalize:normalize,artistList:artistList,similarity:similarity,score:score,best:best,parseJson:parseJson,pseudoJson:pseudoJson,stamp:stamp,parseLrc:parseLrc,merge:merge,kuwoLrc:kuwoLrc};
 })();
