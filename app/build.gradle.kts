@@ -4,6 +4,11 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
 }
+// Local builds: derive the version from git (e.g. "0.2.1" on a tag, "0.2.1-3-gabc1234-dirty" otherwise)
+// so the About page never shows a stale hard-coded value. CI still passes -PappVersionName/-PappVersionCode.
+fun git(vararg args: String): String? = runCatching {
+    providers.exec { commandLine("git", *args); isIgnoreExitValue = true }.standardOutput.asText.get().trim()
+}.getOrNull()?.takeIf { it.isNotEmpty() }
 android {
     namespace = "com.andy.player"
     compileSdk = 35
@@ -12,8 +17,8 @@ android {
         applicationId = "com.andy.player"
         minSdk = 26
         targetSdk = 35
-        versionCode = (findProperty("appVersionCode") as String?)?.toInt() ?: 1
-        versionName = (findProperty("appVersionName") as String?) ?: "0.1.0"
+        versionCode = (findProperty("appVersionCode") as String?)?.toInt() ?: git("rev-list", "--count", "HEAD")?.toIntOrNull() ?: 1
+        versionName = (findProperty("appVersionName") as String?) ?: git("describe", "--tags", "--dirty")?.removePrefix("v") ?: "0.0.0-dev"
     }
     val ksFile = System.getenv("ANDROID_KEYSTORE_FILE")
     signingConfigs {

@@ -362,6 +362,8 @@ internal fun SongActions(vm: AppViewModel, song: Song, playlistId: Long?, dismis
     }, confirmButton = { TextButton(onClick = dismiss) { Text("取消") } })
 }
 
+private const val PROJECT_URL = "https://github.com/BBDXF/andyplayer"
+
 @Composable
 private fun SettingsScreen(vm: AppViewModel, openPlugin: (String) -> Unit) {
     val context = LocalContext.current
@@ -404,7 +406,24 @@ private fun SettingsScreen(vm: AppViewModel, openPlugin: (String) -> Unit) {
                     SettingsRow("打开网络流 / M3U", subtitle = if (opening) "正在加载播放列表…" else "支持 HTTP、HTTPS、HLS 与 M3U 播放列表", icon = AppIcons.Link, enabled = !opening, onClick = { urlDialog = true })
                 }
             }
-            item { Text("安迪音乐 · Phase 2\n本地优先，无需账户。仅安装可信插件。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp)) }
+            item {
+                val info = remember { context.packageManager.getPackageInfo(context.packageName, 0) }
+                val debug = (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                val code = if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+                val openUrl = { url: String ->
+                    try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                    catch (_: android.content.ActivityNotFoundException) { vm.message.value = "未找到浏览器，请访问 $url" }
+                }
+                SettingsGroup("关于", hint = "本地优先，无需账户。在线来源均由插件提供，使用第三方非官方接口，可能随时变动；仅安装可信插件。") {
+                    SettingsRow("AndyPlayer 安迪音乐", subtitle = "版本 ${info.versionName} (${code})" + if (debug) " · 调试版" else "", icon = Icons.Default.Info)
+                    SettingsDivider()
+                    SettingsRow("项目主页", subtitle = PROJECT_URL.removePrefix("https://"), icon = AppIcons.Link, onClick = { openUrl(PROJECT_URL) })
+                    SettingsDivider()
+                    SettingsRow("检查更新", subtitle = "前往 GitHub Releases 下载最新安装包", icon = AppIcons.Download, onClick = { openUrl("$PROJECT_URL/releases/latest") })
+                    SettingsDivider()
+                    SettingsRow("反馈问题", subtitle = "提交 Issue，请附上版本号与插件日志", icon = AppIcons.Description, onClick = { openUrl("$PROJECT_URL/issues") })
+                }
+            }
         }
     }
     if (urlDialog) TextInputDialog("打开网络流/M3U URL", "https://…", "", { urlDialog = false }) { url -> vm.openStream(url); urlDialog = false }
