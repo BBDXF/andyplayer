@@ -82,6 +82,10 @@ fun OnlineScreen(vm: AppViewModel) {
                 if (linkBusy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
             } else {
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                // Albums/playlists use compact list rows (same as AlbumRow elsewhere); wide/landscape screens
+                // place them in several columns so rows don't stretch, while the page still scrolls vertically only.
+                val albumColumns = (maxWidth / 300.dp).toInt().coerceIn(1, 3)
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 12.dp)) {
                     if (section == "recommend" && categories.isNotEmpty()) {
                         item { LazyRow(Modifier.padding(top = 4.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -107,19 +111,23 @@ fun OnlineScreen(vm: AppViewModel) {
                         } }
                     }
                     if (!loading && songs.isEmpty() && albums.isEmpty()) item { EmptyHint(if (query.isBlank() && section == "search") "输入关键词开始搜索；专辑搜索支持 UP 主页 URL / mid:数字" else "暂无结果，可刷新或选择其他插件") }
-                    if (albums.isNotEmpty() && section == "recommend") {
-                        item { SectionTitle("推荐歌单 / 专辑") }
-                        item { LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            items(albums, key = { "album:${it.id}" }) { album -> AlbumCard(album, { selectedId?.let { opener(it, album) } }) }
-                        } }
-                        if (songs.isNotEmpty()) item { SectionTitle("推荐歌曲") }
-                    } else items(albums, key = { "album:${it.id}" }) { album -> AlbumRow(album) { selectedId?.let { opener(it, album) } } }
+                    if (albums.isNotEmpty()) {
+                        if (section == "recommend") item { SectionTitle("推荐歌单 / 专辑") }
+                        items(albums.chunked(albumColumns), key = { row -> "albums:" + row.first().id }) { row ->
+                            Row(Modifier.fillMaxWidth()) {
+                                row.forEach { album -> Box(Modifier.weight(1f)) { AlbumRow(album) { selectedId?.let { opener(it, album) } } } }
+                                repeat(albumColumns - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                        if (songs.isNotEmpty()) item { SectionTitle(if (section == "recommend") "推荐歌曲" else "单曲") }
+                    }
                     items(songs, key = { it.id }) { song -> SongRow(song, { vm.container.player.play(songs, songs.indexOf(song)) }, { selected = song }) }
                     item { Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         if (hasMore) FilledTonalButton(onClick = { vm.loadOnline() }, enabled = !loading) { Text("加载更多") }
                         else if (songs.isNotEmpty() || albums.isNotEmpty()) Text("已显示全部结果", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (!hasMore && section == "recommend") TextButton(onClick = { vm.loadOnline(reset = true) }, enabled = !loading) { Text("刷新") }
                     } }
+                }
                 }
             }
         }
