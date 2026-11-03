@@ -188,15 +188,17 @@ fun PlayerApp(vm: AppViewModel) {
     }
 }
 
+/** Compact list row (small artwork + title + count); the library grid lays these out in 1–3 columns by width. */
 @Composable
 private fun GroupCard(name: String, count: Int?, round: Boolean, click: () -> Unit, longClick: (() -> Unit)? = null, more: (() -> Unit)? = null) {
-    Column(Modifier.tvFocus(RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).combinedClickable(onClick = click, onLongClick = longClick)) {
-        Box {
-            Artwork(null, name, Modifier.fillMaxWidth().aspectRatio(1f), seed = name, shape = if (round) CircleShape else RoundedCornerShape(18.dp))
-            if (more != null) IconButton(onClick = more, Modifier.align(Alignment.TopEnd).size(48.dp)) { Icon(Icons.Default.MoreVert, "歌单操作", tint = Color.White) }
+    Row(Modifier.tvFocus(RoundedCornerShape(14.dp), 1.02f).fillMaxWidth().clip(RoundedCornerShape(14.dp)).combinedClickable(onClick = click, onLongClick = longClick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Artwork(null, name, Modifier.size(52.dp), seed = name, shape = if (round) CircleShape else RoundedCornerShape(12.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (count != null) "$count 首" else "歌单", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
-        Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp))
-        Text(if (count != null) "$count 首" else "歌单", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 2.dp))
+        if (more != null) IconButton(onClick = more) { Icon(Icons.Default.MoreVert, "歌单操作", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        else Icon(AppIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -214,10 +216,10 @@ private fun LibraryScreen(vm: AppViewModel, open: (String, String, String) -> Un
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("我的音乐", actions = { IconButton(onClick = { creating = true }) { Icon(AppIcons.PlaylistAddMirrored, "新建歌单") } })
         PillTabs(listOf("文件夹", "歌手", "我的歌单"), section, { section = it })
-        LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        LazyVerticalGrid(GridCells.Adaptive(300.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(Modifier.tvFocus(RoundedCornerShape(18.dp), 1.03f).fillMaxWidth().height(72.dp).clip(RoundedCornerShape(18.dp)).background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primary, Color(0xFF7B2FF7))))
+                Row(Modifier.padding(bottom = 8.dp).tvFocus(RoundedCornerShape(18.dp), 1.03f).fillMaxWidth().height(72.dp).clip(RoundedCornerShape(18.dp)).background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.primary, Color(0xFF7B2FF7))))
                     .clickable { open("all", "all", "全部歌曲") }.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(AppIcons.MusicNote, null, tint = Color.White, modifier = Modifier.size(28.dp))
                     Column(Modifier.weight(1f).padding(start = 14.dp)) {
