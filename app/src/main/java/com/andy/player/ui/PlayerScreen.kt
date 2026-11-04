@@ -166,7 +166,12 @@ private fun FullPlayerContent(vm: AppViewModel, back: () -> Unit) {
     var showQueue by remember { mutableStateOf(false) }
     var menuSong by remember { mutableStateOf<Song?>(null) }
     var lyricsVersion by remember(song?.id) { mutableIntStateOf(0) }
+    var forceLyrics by remember(song?.id) { mutableStateOf(false) }
     var lyricSearching by remember { mutableStateOf(false) }
+    var lyricMenu by remember { mutableStateOf(false) }
+    var lyricPicker by remember { mutableStateOf(false) }
+    val lyricBinding = remember(song?.id, lyricsVersion) { song?.let(vm.container.lyrics::binding) }
+    val reloadLyrics = { force: Boolean -> forceLyrics = force; lyricsVersion++ }
     var dragging by remember(song?.id) { mutableStateOf<Float?>(null) }
     val scope = rememberCoroutineScope()
     val pager = rememberPagerState { if (live) 1 else 2 }
@@ -176,8 +181,8 @@ private fun FullPlayerContent(vm: AppViewModel, back: () -> Unit) {
     val lyrics by produceState<List<LrcLine>>(emptyList(), song?.id, lyricsVersion) {
         value = emptyList()
         lyricSearching = true
-        try { song?.let { value = vm.container.lyrics.load(it, force = lyricsVersion > 0) } }
-        finally { lyricSearching = false }
+        try { song?.let { value = vm.container.lyrics.load(it, force = forceLyrics) } }
+        finally { lyricSearching = false; forceLyrics = false }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth > maxHeight && maxWidth >= 560.dp
@@ -194,7 +199,23 @@ private fun FullPlayerContent(vm: AppViewModel, back: () -> Unit) {
                             modifier = Modifier.tvFocus(CircleShape).clip(CircleShape).clickable { scope.launch { pager.animateScrollToPage(i) } }.padding(horizontal = 14.dp, vertical = 12.dp))
                     }
                 }
-                if (!live && (wide || pager.currentPage == 1)) IconButton(onClick = { lyricsVersion++ }, enabled = !lyricSearching) { Icon(Icons.Default.Refresh, "重新搜索歌词") }
+                if (!live && (wide || pager.currentPage == 1)) Box {
+                    IconButton(onClick = { lyricMenu = true }, enabled = song != null) { Icon(AppIcons.Lyrics, "歌词选项") }
+                    DropdownMenu(lyricMenu, { lyricMenu = false }) {
+                        lyricBinding?.let { b ->
+                            Text(if (b.hidden) "当前：不显示歌词" else "当前：手动指定 · ${vm.container.plugins.pluginName(b.pluginId)}\n${b.title} / ${b.artist}",
+                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                            HorizontalDivider()
+                        }
+                        DropdownMenuItem(text = { Text("手动搜索歌词…") }, leadingIcon = { Icon(Icons.Default.Search, null) }, onClick = { lyricMenu = false; lyricPicker = true })
+                        DropdownMenuItem(text = { Text(if (lyricBinding != null) "恢复自动匹配" else "重新自动匹配") }, leadingIcon = { Icon(Icons.Default.Refresh, null) }, enabled = !lyricSearching, onClick = {
+                            lyricMenu = false; song?.let(vm.container.lyrics::unbind); reloadLyrics(true)
+                        })
+                        if (lyricBinding?.hidden != true) DropdownMenuItem(text = { Text("这首歌不显示歌词") }, leadingIcon = { Icon(Icons.Default.Close, null) }, onClick = {
+                            lyricMenu = false; song?.let(vm.container.lyrics::hide); reloadLyrics(false)
+                        })
+                    }
+                }
                 IconButton(onClick = { showQueue = true }) { Icon(AppIcons.QueueMusicMirrored, "播放队列") }
                 IconButton(onClick = { menuSong = song }, enabled = song != null) { Icon(Icons.Default.MoreVert, "歌曲操作") }
             }
@@ -244,7 +265,8 @@ private fun FullPlayerContent(vm: AppViewModel, back: () -> Unit) {
                 val lyricsPane: @Composable () -> Unit = {
                     if (live) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("直播中 · 无歌词", color = Color.White.copy(alpha = 0.5f), style = MaterialTheme.typography.titleMedium) }
                     else if (lyricSearching) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) }
-                    else LyricsView(lyrics, position, showTranslation) { player.seek(it) }
+                    else LyricsView(lyrics, position, showTranslation, hidden = lyricBinding?.hidden == true, search = { lyricPicker = true },
+                        restore = { song?.let(vm.container.lyrics::unbind); reloadLyrics(false) }) { player.seek(it) }
                 }
                 if (wide) Row(Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                     Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -277,6 +299,7 @@ private fun FullPlayerContent(vm: AppViewModel, back: () -> Unit) {
             }
         }
     }
+    if (lyricPicker) song?.let { current -> LyricPickerSheet(vm, current, { lyricPicker = false }) { reloadLyrics(false) } }
     if (showQuality && !live) song?.let { current -> current.pluginId?.let { id -> QualityDialog(vm, current, id) { showQuality = false } } }
     if (showQueue) ModalBottomSheet(onDismissRequest = { showQueue = false }, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Text("播放队列 · ${queue.size} 首", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
@@ -293,8 +316,18 @@ private fun FullPlayerContent(vm: AppViewModel, back: () -> Unit) {
 }
 
 @Composable
-private fun LyricsView(lines: List<LrcLine>, position: Long, showTranslation: Boolean, seek: (Long) -> Unit) {
-    if (lines.isEmpty()) { EmptyHint("暂无歌词\n可在音乐同目录放置同名 .lrc 文件"); return }
+private fun LyricsView(lines: List<LrcLine>, position: Long, showTranslation: Boolean, hidden: Boolean, search: () -> Unit, restore: () -> Unit, seek: (Long) -> Unit) {
+    if (lines.isEmpty()) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(if (hidden) "已设置这首歌不显示歌词" else "暂无歌词", style = MaterialTheme.typography.titleMedium, color = Color.White.copy(alpha = 0.7f))
+            if (!hidden) Text("可手动搜索，或在音乐同目录放置同名 .lrc 文件", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.5f), modifier = Modifier.padding(top = 6.dp))
+            Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (hidden) OutlinedButton(onClick = restore) { Text("恢复显示") }
+                OutlinedButton(onClick = search) { Icon(Icons.Default.Search, null, Modifier.size(18.dp)); Text(" 手动搜索歌词") }
+            }
+        }
+        return
+    }
     val state = rememberLazyListState()
     val current = LrcParser.currentIndex(lines, position)
     LaunchedEffect(current, lines, showTranslation) {

@@ -58,14 +58,14 @@ fun PluginSettings(vm: AppViewModel, openDetail: (String) -> Unit = {}) {
             if (i > 0) SettingsDivider()
             PluginBlock(vm, plugin, -1, lyricsPlugins, openDetail, { viewed = it }, { deleting = it })
         } } }
-        if (lyricsPlugins.isNotEmpty()) SettingsGroup("歌词", hint = "在线来源自己的歌词优先；其余按以下顺序查找。调整后可在播放器重新搜索歌词。") {
+        SettingsGroup("歌词", hint = "在线来源自己的歌词优先；否则同时搜索以下来源，选最匹配的一首，分数接近时按此顺序。匹配不对时，可在播放页「歌词」按钮里手动搜索指定。") {
             SettingsRow("显示翻译", subtitle = "译文在原文下方显示；关闭不影响歌词缓存", icon = AppIcons.Translate, trailing = { Switch(showTranslation, { vm.container.lyricsSettings.setShowTranslation(it) }) })
+            SettingsDivider()
+            LyricsCacheRow(vm)
             lyricsPlugins.forEachIndexed { i, plugin -> key(plugin.metadata.id) {
                 SettingsDivider()
                 PluginBlock(vm, plugin, i, lyricsPlugins, openDetail, { viewed = it }, { deleting = it })
             } }
-        } else SettingsGroup("歌词") {
-            SettingsRow("显示翻译", subtitle = "译文在原文下方显示；关闭不影响歌词缓存", icon = AppIcons.Translate, trailing = { Switch(showTranslation, { vm.container.lyricsSettings.setShowTranslation(it) }) })
         }
         SettingsGroup("下载") {
             SettingsRow("下载目录", subtitle = folder?.let(Uri::decode) ?: "尚未设置，首次下载时选择", icon = AppIcons.Download, onClick = { context.safeLaunch { folderPicker.launch(treeIntent()) } }, trailing = { Text("选择", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) })
@@ -120,6 +120,22 @@ private fun PluginBlock(vm: AppViewModel, plugin: InstalledPlugin, priority: Int
             }
         }
     }
+}
+
+@Composable
+private fun LyricsCacheRow(vm: AppViewModel) {
+    val repo = vm.container.lyrics
+    var size by remember { mutableStateOf<Long?>(null) }
+    var confirm by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { size = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repo.cacheSize() } }
+    SettingsRow("清除歌词缓存", subtitle = "已下载的歌词与「未找到」记录，约 " + (size?.let { android.text.format.Formatter.formatShortFileSize(LocalContext.current, it) } ?: "…") + "；手动指定的选择会保留",
+        icon = AppIcons.DeleteOutline, onClick = { confirm = true })
+    if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("清除歌词缓存？") },
+        text = { Text("下次播放时会重新在线查找歌词。手动指定的歌词选择会保留，并在需要时重新下载。") },
+        confirmButton = { TextButton(onClick = { confirm = false; vm.action {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repo.clearCache() }
+            size = 0; vm.message.value = "歌词缓存已清除"
+        } }) { Text("清除") } }, dismissButton = { TextButton(onClick = { confirm = false }) { Text("取消") } })
 }
 
 private fun treeIntent() = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)

@@ -211,6 +211,7 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
         }
     }
 
+    fun pluginName(id: String): String = _plugins.value.find { it.metadata.id == id }?.metadata?.name ?: id
     fun supports(id: String?, method: String) = _plugins.value.find { it.metadata.id == id }?.metadata?.capabilities?.contains(method) == true
     suspend fun recommend(id: String, page: Int, category: String? = null) = PluginJson.page(id, invoke(id, "recommend", listOf(page, category)))
     suspend fun search(id: String, keyword: String, page: Int) = PluginJson.page(id, invoke(id, "search", listOf(keyword, page, "song")))
