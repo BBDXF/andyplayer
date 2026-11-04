@@ -12,20 +12,16 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.grid.*
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.input.ImeAction
 import androidx.core.view.WindowCompat
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -81,7 +77,7 @@ fun PlayerApp(vm: AppViewModel) {
         vm.container.plugins.clearMessage()
     } }
     val tabs = listOf(Triple(Destination.Library, "歌单", AppIcons.LibraryMusic), Triple(Destination.Search, "搜索", Icons.Default.Search),
-        Triple(Destination.Online, "在线", AppIcons.Public), Triple(Destination.Settings, "设置", Icons.Default.Settings))
+        Triple(Destination.Settings, "设置", Icons.Default.Settings))
     val onTab: (Destination) -> Unit = { destination ->
         nav.navigate(destination.route) {
             popUpTo(nav.graph.findStartDestination().id) { saveState = true }
@@ -101,7 +97,6 @@ fun PlayerApp(vm: AppViewModel) {
             LibraryScreen(vm) { kind, key, title -> nav.navigate(Destination.Songs.path(kind, key, title)) }
         }
         composable(Destination.Search.route) { SearchScreen(vm) }
-        composable(Destination.Online.route) { OnlineScreen(vm) }
         composable(Destination.Settings.route) { SettingsScreen(vm) { nav.navigate(Destination.PluginDetail.path(it)) } }
         composable(Destination.Songs.route) { backStack ->
             val kind = backStack.arguments?.getString("kind").orEmpty()
@@ -148,7 +143,7 @@ fun PlayerApp(vm: AppViewModel) {
                         MiniPlayer(vm, openPlayer)
                         Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).navigationBarsPadding().height(56.dp)) {
                             tabs.forEach { (destination, title, icon) ->
-                                val selected = route == destination.route || (route == Destination.Album.route && destination == Destination.Online)
+                                val selected = route == destination.route || (route == Destination.Album.route && destination == Destination.Search)
                                 val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 Column(Modifier.tvFocus(RoundedCornerShape(12.dp)).weight(1f).fillMaxHeight().clickable { onTab(destination) },
                                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -166,7 +161,7 @@ fun PlayerApp(vm: AppViewModel) {
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)).padding(vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         tabs.forEachIndexed { index, (destination, title, icon) ->
-                            val selected = route == destination.route || (route == Destination.Album.route && destination == Destination.Online)
+                            val selected = route == destination.route || (route == Destination.Album.route && destination == Destination.Search)
                             val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             Column(Modifier.tvFocus(RoundedCornerShape(16.dp)).then(if (index == 0) Modifier.focusRequester(firstFocus) else Modifier).padding(vertical = 2.dp).fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp))
                                 .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent)
@@ -278,31 +273,6 @@ private fun SongListScreen(vm: AppViewModel, title: String, songs: List<Song>, p
         }
     }
     selected?.let { song -> SongActions(vm, song, playlistId) { selected = null } }
-}
-
-@Composable
-private fun SearchScreen(vm: AppViewModel) {
-    val query by vm.query.collectAsStateWithLifecycle()
-    val results by vm.searchResults.collectAsStateWithLifecycle()
-    var selected by remember { mutableStateOf<Song?>(null) }
-    CenteredColumn(840.dp) {
-        ScreenHeader("搜索")
-        TextField(value = query, onValueChange = { vm.query.value = it }, singleLine = true, shape = CircleShape,
-            placeholder = { Text("歌名、歌手、专辑、文件名") }, leadingIcon = { Icon(Icons.Default.Search, null) },
-            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { vm.query.value = "" }) { Icon(Icons.Default.Close, "清空") } },
-            colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-            modifier = Modifier.tvTextField().fillMaxWidth().padding(horizontal = 16.dp))
-        Text("模糊匹配 · 空格分词同时满足 · 大写区分大小写", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-        LazyColumn {
-            if (query.isBlank()) item { EmptyHint("输入关键词开始搜索") }
-            else if (results.isEmpty()) item { EmptyHint("没有匹配的歌曲") }
-            items(results, key = { it.song.id }) { hit ->
-                SongRow(hit.song, { vm.container.player.play(results.map { it.song }, results.indexOf(hit)) }, { selected = hit.song }, hit)
-            }
-        }
-    }
-    selected?.let { song -> SongActions(vm, song, null) { selected = null } }
 }
 
 @Composable

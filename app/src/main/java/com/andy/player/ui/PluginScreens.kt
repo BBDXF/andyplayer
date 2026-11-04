@@ -9,131 +9,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.text.style.TextOverflow
-import com.andy.player.plugins.Album
-import com.andy.player.plugins.PluginJson
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
-import com.andy.player.data.Song
 import com.andy.player.plugins.InstalledPlugin
-
-@Composable
-fun OnlineScreen(vm: AppViewModel) {
-    val installed by vm.container.plugins.plugins.collectAsStateWithLifecycle()
-    val plugins = installed.filter { it.enabled && it.metadata.type == "music" }
-    val selectedId by vm.onlinePluginId.collectAsStateWithLifecycle()
-    val query by vm.onlineQuery.collectAsStateWithLifecycle()
-    val songs by vm.onlineSongs.collectAsStateWithLifecycle()
-    val loading by vm.onlineLoading.collectAsStateWithLifecycle()
-    val hasMore by vm.onlineHasMore.collectAsStateWithLifecycle()
-    val albums by vm.onlineAlbums.collectAsStateWithLifecycle()
-    val categories by vm.onlineCategories.collectAsStateWithLifecycle()
-    val category by vm.onlineCategory.collectAsStateWithLifecycle()
-    val section by vm.onlineSection.collectAsStateWithLifecycle()
-    val searchType by vm.onlineSearchType.collectAsStateWithLifecycle()
-    val currentPlugin = plugins.find { it.metadata.id == selectedId }
-    val categoryGroup = categories.find { it.contains(category) } ?: categories.firstOrNull()
-    val sections = listOf("recommend" to "推荐", "search" to "搜索", "link" to "打开链接").filter { (key, _) ->
-        val method = when (key) { "recommend" -> "recommend"; "search" -> "search"; else -> "resolveUrl" }
-        currentPlugin?.metadata?.capabilities?.contains(method) == true
-    }
-    val opener = LocalAlbumOpener.current
-    var linkText by rememberSaveable(selectedId) { mutableStateOf("") }
-    var linkBusy by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf<Song?>(null) }
-    LaunchedEffect(plugins.map { it.metadata.id }) {
-        if (plugins.none { it.metadata.id == selectedId }) vm.selectOnlinePlugin(plugins.firstOrNull()?.metadata?.id)
-    }
-    CenteredColumn(960.dp) {
-        ScreenHeader("在线音乐")
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(plugins.sortedByDescending { it.builtin }, key = { it.metadata.id }) { plugin ->
-                PillChip(plugin.metadata.name, selectedId == plugin.metadata.id, { vm.selectOnlinePlugin(plugin.metadata.id) })
-            }
-        }
-        if (plugins.isEmpty()) EmptyHint("没有已启用的音乐插件，请到设置导入或安装示例插件")
-        else {
-            if (sections.isNotEmpty()) PillTabs(sections.map { it.second }, sections.indexOfFirst { it.first == section }.coerceAtLeast(0), { i ->
-                vm.onlineSection.value = sections[i].first; vm.loadOnline(reset = true)
-            })
-            if (section == "link") {
-                OutlinedTextField(linkText, { linkText = it }, label = { Text(if (selectedId == "builtin.radio.cn") "HTTP/HTTPS 直播流地址" else "分享链接") }, placeholder = { Text(if (selectedId == "builtin.radio.cn") "https://… .m3u8 / .mp3 / .aac" else "歌曲 / 专辑 / 收藏夹 / 合集 URL") }, shape = MaterialTheme.shapes.large, modifier = Modifier.tvTextField().fillMaxWidth().padding(16.dp))
-                Button(onClick = { selectedId?.let { id -> vm.action {
-                    linkBusy = true
-                    try {
-                        val result = vm.container.plugins.resolveUrl(id, linkText)
-                        result.album?.let { opener(id, it) }
-                        result.song?.let { vm.container.player.play(listOf(it)) }
-                    } finally { linkBusy = false }
-                } } }, enabled = linkText.isNotBlank() && !linkBusy, modifier = Modifier.padding(horizontal = 16.dp)) { Text("打开链接") }
-                if (linkBusy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
-            } else {
-                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                // Albums/playlists use compact list rows (same as AlbumRow elsewhere); wide/landscape screens
-                // place them in several columns so rows don't stretch, while the page still scrolls vertically only.
-                val albumColumns = (maxWidth / 300.dp).toInt().coerceIn(1, 3)
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 12.dp)) {
-                    if (section == "recommend" && categories.isNotEmpty()) {
-                        item { LazyRow(Modifier.padding(top = 4.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(categories, key = { it.id }) { entry -> PillChip(entry.name, entry.contains(category), { vm.onlineCategory.value = entry.firstLeaf().id; vm.loadOnline(reset = true) }) }
-                        } }
-                        if (categoryGroup?.children?.isNotEmpty() == true) item { LazyRow(Modifier.padding(top = 8.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(categoryGroup.children, key = { it.id }) { child -> PillChip(child.name, child.id == category, { vm.onlineCategory.value = child.id; vm.loadOnline(reset = true) }) }
-                        } }
-                    }
-                    if (section == "search") {
-                        item { Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            TextField(query, { vm.onlineQuery.value = it }, placeholder = { Text(if (selectedId == "builtin.radio.cn") "搜索电台名称" else "搜索名称") }, singleLine = true, shape = CircleShape,
-                                leadingIcon = { Icon(Icons.Default.Search, null) },
-                                colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                                modifier = Modifier.tvTextField().weight(1f))
-                            TextButton(onClick = { vm.loadOnline(reset = true) }, enabled = !loading && query.isNotBlank()) { Text("搜索") }
-                        } }
-                        if (currentPlugin?.metadata?.searchTypes.orEmpty().size > 1) item { Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            currentPlugin?.metadata?.searchTypes.orEmpty().forEach { key ->
-                                val title = when (key) { "playlist" -> "歌单"; "album" -> "专辑"; else -> "单曲" }
-                                PillChip(title, searchType == key, { vm.onlineSearchType.value = key; vm.loadOnline(reset = true) })
-                            }
-                        } }
-                    }
-                    if (!loading && songs.isEmpty() && albums.isEmpty()) item { EmptyHint(if (query.isBlank() && section == "search") "输入关键词开始搜索；专辑搜索支持 UP 主页 URL / mid:数字" else "暂无结果，可刷新或选择其他插件") }
-                    if (albums.isNotEmpty()) {
-                        if (section == "recommend") item { SectionTitle("推荐歌单 / 专辑") }
-                        items(albums.chunked(albumColumns), key = { row -> "albums:" + row.first().id }) { row ->
-                            Row(Modifier.fillMaxWidth()) {
-                                row.forEach { album -> Box(Modifier.weight(1f)) { AlbumRow(album) { selectedId?.let { opener(it, album) } } } }
-                                repeat(albumColumns - row.size) { Spacer(Modifier.weight(1f)) }
-                            }
-                        }
-                        if (songs.isNotEmpty()) item { SectionTitle(if (section == "recommend") "推荐歌曲" else "单曲") }
-                    }
-                    items(songs, key = { it.id }) { song -> SongRow(song, { vm.container.player.play(songs, songs.indexOf(song)) }, { selected = song }) }
-                    item { Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        if (hasMore) FilledTonalButton(onClick = { vm.loadOnline() }, enabled = !loading) { Text("加载更多") }
-                        else if (songs.isNotEmpty() || albums.isNotEmpty()) Text("已显示全部结果", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (!hasMore && section == "recommend") TextButton(onClick = { vm.loadOnline(reset = true) }, enabled = !loading) { Text("刷新") }
-                    } }
-                }
-                }
-            }
-        }
-    }
-    selected?.let { SongActions(vm, it, null) { selected = null } }
-}
 
 @Composable
 fun PluginSettings(vm: AppViewModel, openDetail: (String) -> Unit = {}) {

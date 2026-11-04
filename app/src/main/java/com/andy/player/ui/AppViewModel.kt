@@ -29,6 +29,8 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
     val query = MutableStateFlow("")
     val message = MutableStateFlow<String?>(null)
     val openingStream = MutableStateFlow(false)
+    /** Search page source: [LOCAL_SOURCE] or a music plugin id. Remembered across restarts. */
+    val searchSource = MutableStateFlow(container.uiPrefs.getString("search_source", null) ?: LOCAL_SOURCE)
     val onlinePluginId = MutableStateFlow<String?>(null)
     val onlineQuery = MutableStateFlow("")
     val onlineSongs = MutableStateFlow<List<Song>>(emptyList())
@@ -108,15 +110,35 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
         try { container.player.play(container.streams.open(url)); message.value = "已打开网络流" }
         finally { openingStream.value = false }
     }
-    fun selectOnlinePlugin(id: String?) {
+    fun selectSearchSource(id: String) {
+        container.uiPrefs.edit().putString("search_source", id).apply()
+        searchSource.value = id
+        // Switching to an online source with text already typed searches it right away.
+        if (id != LOCAL_SOURCE) selectOnlinePlugin(id, query.value.trim())
+    }
+    /** Search button / IME action. Local search is live, so this only matters for online sources. */
+    fun submitSearch() {
+        if (searchSource.value == LOCAL_SOURCE) return
+        val q = query.value.trim()
+        if (q.isEmpty()) { showRecommend(); return }
+        onlineQuery.value = q; onlineSection.value = "search"; loadOnline(reset = true)
+    }
+    /** Back to the current online source's recommendations (clears the search box). */
+    fun showRecommend() {
+        query.value = ""; onlineQuery.value = ""
+        if (onlineSection.value != "recommend" || (onlineSongs.value.isEmpty() && onlineAlbums.value.isEmpty() && !onlineLoading.value)) {
+            onlineSection.value = "recommend"; loadOnline(reset = true)
+        }
+    }
+    fun selectOnlinePlugin(id: String?, initialQuery: String = "") {
         onlineJob?.cancel(); onlineGeneration++
         onlineSongs.value = emptyList(); onlineAlbums.value = emptyList()
         onlineHasMore.value = false
         onlineSearchType.value = container.plugins.plugins.value.find { it.metadata.id == id }?.metadata?.searchTypes?.firstOrNull() ?: "song"
         onlineLoading.value = true
         onlinePluginId.value = id
-        onlineQuery.value = ""
-        onlineSection.value = "recommend"
+        onlineQuery.value = initialQuery
+        onlineSection.value = if (initialQuery.isBlank()) "recommend" else "search"
         onlineCategories.value = emptyList(); onlineCategory.value = null
         action {
             if (id != null) {
@@ -183,6 +205,8 @@ class AppViewModel(val container: AppContainer) : ViewModel() {
         container.dao.upsert(songs.filter { it.isOnline })
         container.dao.appendSongs(id, songs.map { it.id }); message.value = "已添加 ${songs.size} 首到歌单"
     }
+
+    companion object { const val LOCAL_SOURCE = "local" }
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")

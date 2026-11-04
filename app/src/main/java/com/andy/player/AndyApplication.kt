@@ -36,6 +36,8 @@ class AppContainer(context: Context) {
     val downloads = DownloadManager(appContext, scanner)
     val lyrics = LyricsRepository(appContext, plugins)
     val lyricsSettings = com.andy.player.lyrics.LyricsSettings(appContext)
+    /** Small UI choices that should survive restarts (e.g. the search page source). */
+    val uiPrefs: android.content.SharedPreferences = appContext.getSharedPreferences("ui", Context.MODE_PRIVATE)
     val streams = StreamRepository()
     val player by lazy { PlayerConnection(appContext) }
 }
