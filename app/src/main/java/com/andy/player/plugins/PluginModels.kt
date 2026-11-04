@@ -35,11 +35,13 @@ object PluginJson {
         require(id.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,79}"))) { "插件 id 只能使用字母、数字、点、横线和下划线（最长 80）" }
         val type = required("type")
         require(type in setOf("music", "lyrics")) { "插件 type 必须是 music 或 lyrics" }
-        val methods = if (type == "music") listOf("recommend", "search", "getMediaSource") else listOf("getLyric")
-        methods.forEach { require(obj.get(it)?.asBoolean == true) { "插件缺少方法 $it" } }
+        fun has(method: String) = obj.get(method)?.asBoolean == true
+        if (type == "music") listOf("recommend", "search", "getMediaSource").forEach { require(has(it)) { "插件缺少方法 $it" } }
+        // Lyrics plugins only search and fetch; the host scores and picks candidates.
+        else listOf("searchLyrics", "getLyricById").forEach { require(has(it)) { "歌词插件缺少方法 $it" } }
         val name = required("name"); val version = required("version")
         require(name.length <= 100 && version.length <= 40) { "插件名称或版本过长" }
-        val capabilities = listOf("recommend", "search", "getRecommendCategories", "getAlbumInfo", "resolveUrl", "getQualities", "getMediaSource", "getLyric", "onConfigChanged", "getUserInfo")
+        val capabilities = listOf("recommend", "search", "getRecommendCategories", "getAlbumInfo", "resolveUrl", "getQualities", "getMediaSource", "getLyric", "searchLyrics", "getLyricById", "onConfigChanged", "getUserInfo")
             .filter { obj.get(it)?.asBoolean == true }.toSet()
         val declared = obj.get("searchTypes")?.takeUnless { it.isJsonNull }?.asJsonArray?.map { it.asString }?.distinct()
         val searchTypes = if (type != "music") emptyList() else declared ?: if ("getAlbumInfo" in capabilities) listOf("song", "album") else listOf("song")

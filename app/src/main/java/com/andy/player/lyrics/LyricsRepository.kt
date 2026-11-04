@@ -33,7 +33,7 @@ class LyricsRepository(private val context: Context, private val plugins: Plugin
             if (force) ownFile.delete()
             else if (ownFile.exists()) runCatching { LrcParser.parse(ownFile.readText()) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return it }
             try {
-                val text = plugins.lyric(own, song)
+                val text = plugins.sourceLyric(song)
                 if (text != null) {
                     val lines = LrcParser.parse(text)
                     if (lines.isNotEmpty()) { saveCache(ownFile, text); return lines }
@@ -47,21 +47,18 @@ class LyricsRepository(private val context: Context, private val plugins: Plugin
         else if (file.exists()) runCatching { LrcParser.parse(file.readText()) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { return it }
         // Recently confirmed "no lyrics anywhere": skip hitting every plugin again on each play.
         if (miss.exists() && System.currentTimeMillis() - miss.lastModified() < MISS_TTL_MS) return emptyList()
-        val candidates = plugins.orderedLyrics()
-        var failed = false
-        for (plugin in candidates) {
-            try {
-                val text = plugins.lyric(plugin.metadata.id, song) ?: continue
-                val lines = LrcParser.parse(text)
-                if (lines.isEmpty()) continue
-                saveCache(file, text)
-                miss.delete()
-                return lines
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { failed = true; plugins.log(plugin.metadata.id, "警告", "歌词搜索失败：${e.localizedMessage}") }
+        val sources = plugins.lyricSources()
+        if (sources.isEmpty()) return emptyList()
+        // Plugins only return candidates; the host scores every source together and picks the best.
+        val target = LyricTarget.of(song.title, song.artist, song.durationMs)
+        val outcome = LyricSearch.find(target, sources, { id, keyword -> plugins.searchLyrics(id, keyword, target) }, { plugins.lyricById(it.pluginId, it.id) })
+        if (outcome.text != null) {
+            saveCache(file, outcome.text)
+            miss.delete()
+            return outcome.lines
         }
-        // Only remember a miss when every plugin answered cleanly (not on network/interface errors).
-        if (candidates.isNotEmpty() && !failed) runCatching { saveCache(miss, "") }
+        // Only remember a miss when every source answered cleanly (not on network/interface errors).
+        if (!outcome.failed) runCatching { saveCache(miss, "") }
         return emptyList()
     }
 

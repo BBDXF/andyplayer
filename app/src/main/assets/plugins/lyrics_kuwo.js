@@ -20,8 +20,7 @@ function kuwoGetLyric(id){
   }catch(error){last=String(error);console.warn('酷我歌词接口失败',last);}
   throw new Error('酷我歌词当前接口不可用：'+last);
 }
-var plugin={id:'builtin.lyrics.kuwo',name:'酷我歌词',version:'1.1.0',author:'AndyPlayer',type:'lyrics',getLyric:function(song){
-  var queries=lyricTools.queries(song),candidate=null;
-  for(var i=0;i<queries.length;i++){candidate=lyricTools.best(song,kuwoCandidates(queries[i]));if(candidate)break;}
-  return candidate&&candidate.id?kuwoGetLyric(candidate.id):null;
-}};
+var plugin={id:'builtin.lyrics.kuwo',name:'酷我歌词',version:'2.0.0',author:'AndyPlayer',type:'lyrics',
+  searchLyrics:function(query){return kuwoCandidates(query.keyword).filter(function(c){return !!c.id;});},
+  getLyricById:function(id){return kuwoGetLyric(id);}
+};

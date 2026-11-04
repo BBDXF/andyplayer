@@ -192,7 +192,8 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
         context.getSharedPreferences("plugin_storage_$id", Context.MODE_PRIVATE).edit().clear().commit()
     } }
 
-    private suspend fun invoke(id: String, method: String, args: List<Any?>): String = withContext(Dispatchers.IO) {
+    /** [quiet]: log failures only, without a user-facing snackbar (background lyric lookups across many sources). */
+    private suspend fun invoke(id: String, method: String, args: List<Any?>, quiet: Boolean = false): String = withContext(Dispatchers.IO) {
         ready.await()
         try {
             require(_plugins.value.any { it.metadata.id == id && it.enabled }) { "插件未安装或已禁用：$id" }
@@ -203,8 +204,8 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
             else runtime.call("JSON.stringify(plugin[${PluginJson.gson.toJson(method)}].apply(plugin, $arguments))")
         } catch (e: Exception) {
             val detail = safeMessage(id, e.cause?.localizedMessage ?: e.localizedMessage ?: "未知错误")
-            log(id, "错误", "$method: $detail")
-            _message.value = "插件 $id：$detail"
+            log(id, if (quiet) "警告" else "错误", "$method: $detail")
+            if (!quiet) _message.value = "插件 $id：$detail"
             // No raw cause across the bridge: media/worker frameworks can print cause chains.
             throw IllegalStateException("插件 $id：$detail")
         }
@@ -256,14 +257,31 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
             if (it.preview) { log(id, "警告", "仅试听片段"); _message.value = "仅试听片段" }
         }
     }
-    suspend fun lyric(id: String, song: Song): String? {
-        val own = id == song.pluginId && _plugins.value.any { it.metadata.id == id && it.metadata.type == "music" }
-        val argument: Any = if (own) PluginJson.pluginArgument(song).asJsonObject.apply { addProperty("durationMs", song.durationMs) }
-            else com.andy.player.lyrics.TitleCleaner.clean(song.title, song.artist).let { q ->
-                // Plugins search with the cleaned title/artist; rawTitle/rawArtist let the matcher check the original name.
-                mapOf("title" to q.title, "artist" to q.artist, "album" to song.album, "durationMs" to song.durationMs, "rawTitle" to song.title, "rawArtist" to song.artist)
-            }
-        val result = JsonParser.parseString(invoke(id, "getLyric", listOf(argument)))
+    /** Lyrics from the song's own music plugin (by its remote id), e.g. NetEase. */
+    suspend fun sourceLyric(song: Song): String? {
+        val id = song.pluginId ?: return null
+        require(_plugins.value.any { it.metadata.id == id && it.metadata.type == "music" }) { "不是音乐来源插件：$id" }
+        val argument = PluginJson.pluginArgument(song).asJsonObject.apply { addProperty("durationMs", song.durationMs) }
+        val result = JsonParser.parseString(invoke(id, "getLyric", listOf(argument), quiet = true))
+        return if (result.isJsonNull) null else result.asString.takeIf { it.isNotBlank() }
+    }
+    /** Enabled lyrics plugins usable for search, in user priority order (skips ones installed before the current API). */
+    fun lyricSources(): List<String> = orderedLyrics().map { it.metadata.id }.filter { supports(it, "searchLyrics") && supports(it, "getLyricById") }
+    /** Raw candidates from one lyrics plugin; scoring/selection happens in the host (LyricMatcher). */
+    suspend fun searchLyrics(id: String, keyword: String, target: com.andy.player.lyrics.LyricTarget): List<com.andy.player.lyrics.LyricCandidate> {
+        val query = mapOf("keyword" to keyword, "title" to target.title, "artist" to target.artist, "durationMs" to target.durationMs)
+        val result = JsonParser.parseString(invoke(id, "searchLyrics", listOf(query), quiet = true))
+        if (!result.isJsonArray) return emptyList()
+        return result.asJsonArray.take(50).mapNotNull { element ->
+            val obj = element.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            fun text(key: String) = obj.get(key)?.takeIf { it.isJsonPrimitive }?.asString?.trim().orEmpty()
+            val candidateId = text("id").takeIf { it.isNotEmpty() && it.length <= 200 } ?: return@mapNotNull null
+            com.andy.player.lyrics.LyricCandidate(id, candidateId, text("title").take(300), text("artist").take(300), text("album").take(300),
+                runCatching { obj.get("durationMs")?.takeIf { it.isJsonPrimitive }?.asDouble?.toLong() }.getOrNull()?.coerceAtLeast(0) ?: 0)
+        }
+    }
+    suspend fun lyricById(id: String, candidateId: String): String? {
+        val result = JsonParser.parseString(invoke(id, "getLyricById", listOf(candidateId), quiet = true))
         return if (result.isJsonNull) null else result.asString.takeIf { it.isNotBlank() }
     }
 
@@ -385,8 +403,8 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
                 catch (e: LinkageError) { throw IllegalStateException("无法加载 QuickJS 原生库，请检查设备 ABI", e) }
             }
         }
-        private val CAPABILITIES_SCRIPT = """['recommend','search','getRecommendCategories','getAlbumInfo','resolveUrl','getQualities','getMediaSource','getLyric','getUserInfo','onConfigChanged'].filter(function(k){return typeof plugin[k]==='function';})"""
-        private val METADATA_SCRIPT = """JSON.stringify({id:plugin.id,name:plugin.name,version:plugin.version,author:plugin.author,type:plugin.type,searchTypes:plugin.searchTypes,userVariables:plugin.userVariables,login:plugin.login,recommend:typeof plugin.recommend==='function',search:typeof plugin.search==='function',getMediaSource:typeof plugin.getMediaSource==='function',getLyric:typeof plugin.getLyric==='function',getRecommendCategories:typeof plugin.getRecommendCategories==='function',getAlbumInfo:typeof plugin.getAlbumInfo==='function',resolveUrl:typeof plugin.resolveUrl==='function',getQualities:typeof plugin.getQualities==='function',getUserInfo:typeof plugin.getUserInfo==='function',onConfigChanged:typeof plugin.onConfigChanged==='function'})"""
+        private val CAPABILITIES_SCRIPT = """['recommend','search','getRecommendCategories','getAlbumInfo','resolveUrl','getQualities','getMediaSource','getLyric','searchLyrics','getLyricById','getUserInfo','onConfigChanged'].filter(function(k){return typeof plugin[k]==='function';})"""
+        private val METADATA_SCRIPT = """JSON.stringify({id:plugin.id,name:plugin.name,version:plugin.version,author:plugin.author,type:plugin.type,searchTypes:plugin.searchTypes,userVariables:plugin.userVariables,login:plugin.login,recommend:typeof plugin.recommend==='function',search:typeof plugin.search==='function',getMediaSource:typeof plugin.getMediaSource==='function',getLyric:typeof plugin.getLyric==='function',searchLyrics:typeof plugin.searchLyrics==='function',getLyricById:typeof plugin.getLyricById==='function',getRecommendCategories:typeof plugin.getRecommendCategories==='function',getAlbumInfo:typeof plugin.getAlbumInfo==='function',resolveUrl:typeof plugin.resolveUrl==='function',getQualities:typeof plugin.getQualities==='function',getUserInfo:typeof plugin.getUserInfo==='function',onConfigChanged:typeof plugin.onConfigChanged==='function'})"""
         private val HOST_SCRIPT = """
             globalThis.crypto = {md5:function(str){return __md5(String(str));},hmacMd5:function(key,message){return JSON.parse(__hmacMd5(JSON.stringify({key:String(key),message:String(message)})));}};
             globalThis.env = {get:function(key){return JSON.parse(__env(JSON.stringify({method:'get',key:String(key)})));},getAll:function(){return JSON.parse(__env(JSON.stringify({method:'all'})));}};

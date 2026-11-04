@@ -59,7 +59,11 @@ class PluginJsonTest {
     private val music = """{"id":"demo.music","name":"音乐示例","version":"1.0","type":"music","recommend":true,"search":true,"getMediaSource":true}"""
     @Test fun validatesMetadataAndLyrics() {
         assertEquals("demo.music", PluginJson.metadata(music).id)
-        assertEquals("lyrics", PluginJson.metadata("""{"id":"lyric","name":"歌词","version":"1","type":"lyrics","getLyric":true}""").type)
+        // Lyrics plugins must provide exactly searchLyrics + getLyricById; getLyric alone is rejected.
+        assertTrue(runCatching { PluginJson.metadata("""{"id":"lyric","name":"歌词","version":"1","type":"lyrics","getLyric":true}""") }.isFailure)
+        val ranked = PluginJson.metadata("""{"id":"lyric2","name":"歌词","version":"1","type":"lyrics","searchLyrics":true,"getLyricById":true}""")
+        assertEquals(setOf("searchLyrics", "getLyricById"), ranked.capabilities)
+        assertTrue(runCatching { PluginJson.metadata("""{"id":"lyric3","name":"歌词","version":"1","type":"lyrics","searchLyrics":true}""") }.isFailure)
         listOf(music.replace("demo.music", "../escape"), music.replace("\"music\"", "\"invalid\""), music.replace("\"search\":true", "\"search\":false"), music.replace("音乐示例", "")).forEach { invalid ->
             assertTrue(runCatching { PluginJson.metadata(invalid) }.isFailure)
         }

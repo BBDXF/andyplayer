@@ -165,21 +165,38 @@ MD5 用于公开 API 签名兼容，不适用于安全密码存储。JVM 测试�
 
 ## 歌词插件
 
-`type: 'lyrics'` 必须提供：
+`type: 'lyrics'` 只需提供两个方法：插件负责搜索和取词，**评分与选择由主机统一完成**（跨来源择优）。
 
 ```js
-getLyric({title, artist, album, durationMs}) // -> 标准 LRC 字符串或 null
+searchLyrics({keyword, title, artist, durationMs}) // -> [{id, title, artist, album?, durationMs?}]，原样返回候选，不要自行过滤或排序
+getLyricById(id)                                   // -> 标准 LRC 字符串（可含译文行）或 null
 ```
 
-主机优先本地 `.lrc`；然后优先在线来源音乐插件自己的缓存/getLyric，再读通用缓存、按可调整优先级查询已启用歌词插件。null、无有效时间戳或失败继续下一来源。缓存基名为 SHA-256(title + 分隔符 + artist)，来源专用缓存增加 pluginId 哈希后缀，避免通用缓存抢占。手动「重新搜索歌词」绕过缓存；调优先级或启停不自动删除已有缓存。
+- `keyword` 由主机生成，依次为「歌名 歌手」「歌名」「原始标题」；`title`/`artist` 是**清洗后**的值（去掉「完整版 / 无损 / MV」等宣传词，从「周传雄 《黄昏》」这类标题拆出歌名和歌手），仅供参考。
+- `id` 一律按字符串处理（数字会被转换）；每次最多取前 50 个候选，缺少 id 的条目被忽略。
+- 网络或接口错误请直接抛出：主机据此区分「出错」与「确实没有歌词」（后者才会记录未命中）。
+
+**查找顺序**：本地同名 `.lrc` → 在线来源音乐插件自己的 getLyric（按歌曲 id，如网易云）→ 通用缓存 → 歌词插件。对歌词插件：
+
+1. 按关键词顺序，**并行**调用所有启用歌词插件的 `searchLyrics`；
+2. 所有候选合并后由主机统一评分（见下文「匹配与翻译」），分数相差 0.02 以内按设置中的歌词优先级排序；
+3. 本轮有达标候选即停止换关键词，按分数从高到低调用 `getLyricById`，最多尝试 3 个，取第一份有效歌词。
+
+缓存基名为 SHA-256(title + 分隔符 + artist)，来源专用缓存增加 pluginId 哈希后缀。所有来源都正常返回「无歌词」时记录 3 天的未命中标记；有来源出错时不记录。手动「重新搜索歌词」绕过缓存与未命中标记，在线仍无结果时回退显示本地 `.lrc`。调优先级或启停不自动删除已有缓存。后台歌词调用失败只写日志，不弹出提示。
 
 ```js
 var plugin = {
   id: 'my.lyrics', name: '我的歌词', version: '1.0', type: 'lyrics',
-  getLyric: function(song) {
-    var r = http.get('https://your-api.example/lyrics?title=' +
-      encodeURIComponent(song.title) + '&artist=' + encodeURIComponent(song.artist));
-    if (r.status !== 200) return null;
+  searchLyrics: function(query) {
+    var r = http.get('https://your-api.example/search?q=' + encodeURIComponent(query.keyword));
+    if (r.status !== 200) throw new Error('搜索 HTTP ' + r.status);
+    return JSON.parse(r.body).songs.map(function(s) {
+      return {id: String(s.id), title: s.name, artist: s.singer, durationMs: s.seconds * 1000};
+    });
+  },
+  getLyricById: function(id) {
+    var r = http.get('https://your-api.example/lyric?id=' + encodeURIComponent(id));
+    if (r.status !== 200) throw new Error('歌词 HTTP ' + r.status);
     var result = JSON.parse(r.body);
     return typeof result.lrc === 'string' ? result.lrc : null;
   }
@@ -251,7 +268,7 @@ search(keyword,page,'playlist'); // -> {items:[album],hasMore:false}
 
 推荐必须至少提供 items 或 albums，缺省数组按空数组处理，二者各限 500 项；旧 items-only 插件不受影响。playlist 与 album 使用同一结构/详情页，通过 extra.kind 区分。声明 album/playlist 搜索需要 getAlbumInfo。
 
-音乐插件可提供 getLyric(song)，收到其原始歌曲 JSON（远端 id/extra，补充 durationMs）；独立 lyrics 插件仍只收到 title/artist/album/durationMs，不会获得其他插件的私有来源数据。
+音乐插件可提供 getLyric(song)，收到其原始歌曲 JSON（远端 id/extra，补充 durationMs）；独立 lyrics 插件只收到歌名/歌手/时长等公开信息（见「歌词插件」），不会获得其他插件的私有来源数据。
 
 ### HTTP、Base64 与试听
 
@@ -280,9 +297,9 @@ builtin.netease（网易云音乐）自动安装/资源更新，保留启停与�
 
 ### 内置歌词来源、匹配与翻译
 
-默认依次 builtin.lyrics.netease → builtin.lyrics.qq → builtin.lyrics.kuwo，均启用。设置可上移/下移/启停，顺序持久保存；导入插件排在默认来源后并可自由调整。内部共享 lyrics_common.js，不是单独的可导入插件。
+默认依次 builtin.lyrics.netease → builtin.lyrics.qq → builtin.lyrics.kuwo，均启用。设置可上移/下移/启停，顺序持久保存；导入插件排在默认来源后并可自由调整。内部共享 lyrics_common.js（仅解析工具），不是单独的可导入插件。
 
-候选先查 title+artist，再 title-only。小写/标点标准化，括号中的 Live 等版本单独记录。评分：0.6 标题编辑距离相似度 + 0.3 多歌手交集比例 + 0.1 时长相似度；已知时长差超过 10 秒拒绝，未知时长中性计分，版本不同扣 0.2，接受阈值 0.72，同分保留较早结果。它是启发式，仍可能误匹配翻唱/重名版本。
+评分在主机（`lyrics/LyricMatcher.kt`）统一进行；共享脚本 lyrics_common.js 只提供 JSON/LRC 解析与译文合并等工具。小写/标点标准化，括号中的 Live、伴奏等版本单独记录（「完整版 / 无损 / MV」等宣传词不算版本）。评分：0.6 标题编辑距离相似度 + 0.3 多歌手交集比例 + 0.1 时长相似度；任一方缺歌手或时长时该项按中性 0.5 计；已知时长差超过 10 秒直接拒绝。候选的歌名和歌手（均至少 2 字）都原样出现在原始标题中时，至少计 0.9 + 0.1×时长分（用于「周传雄《黄昏》完整版」、B 站标题）。版本不同在所有情况下扣 0.2，接受阈值 0.72。它是启发式，仍可能误匹配翻唱/重名版本。
 
 - 网易云：search/get 候选 → song/lyric 原文/译文。
 - QQ：musicu 搜索检查 req.code，失败降级 client_search_cp；JSONP 仅截取/JSON.parse，不 eval；解码 HTML entities 和未遵守 nobase64=1 的 Base64 返回。

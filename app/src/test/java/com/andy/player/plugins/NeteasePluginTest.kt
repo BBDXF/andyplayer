@@ -80,10 +80,13 @@ class NeteasePluginTest {
         assertEquals("Hello", lines.single().text)
         assertEquals("你好", lines.single().translation)
     }
-    @Test fun lyricSearchFallsBackToTitleOnlyAndUsesMatchedId() {
-        val output = PluginScriptHarness.evaluate("lyrics_netease.js", "plugin.getLyric({title:'歌曲',artist:'歌手',durationMs:60000})", """
-            http.post=function(url,body){var q=form(body).s;return response({code:200,result:{songs:q==='歌曲'?[{id:1,name:'歌曲',artists:[{name:'歌手'}],duration:60000}]:[]}});};
-            http.get=function(url){if(url.indexOf('id=1&')<0)throw new Error('wrong match');return response({code:200,lrc:{lyric:'[00:01]原文'},tlyric:{lyric:'[00:01]翻译'}});};
+    @Test fun lyricsPluginSearchesByKeywordAndFetchesById() {
+        val candidates = PluginScriptHarness.evaluate("lyrics_netease.js", "JSON.stringify(plugin.searchLyrics({keyword:'歌曲 歌手'}))", """
+            http.post=function(url,body){if(form(body).s!=='歌曲 歌手')throw new Error('keyword not used');return response({code:200,result:{songs:[{id:1,name:'歌曲',artists:[{name:'歌手'}],duration:60000}]}});};
+        """.trimIndent())
+        assertEquals("""[{"id":"1","title":"歌曲","artist":"歌手","durationMs":60000}]""", candidates)
+        val output = PluginScriptHarness.evaluate("lyrics_netease.js", "plugin.getLyricById('1')", """
+            http.get=function(url){if(url.indexOf('id=1&')<0)throw new Error('wrong id');return response({code:200,lrc:{lyric:'[00:01]原文'},tlyric:{lyric:'[00:01]翻译'}});};
         """.trimIndent())
         assertEquals("翻译", LrcParser.parse(output).single().translation)
     }
