@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AndyPlayer Bili
 // @namespace    https://github.com/BBDXF/andyplayer
-// @version      0.1.3
+// @version      0.1.4
 // @description  访问 https://www.bilibili.com/andyplayer 打开极简 B 站音频播放器
 // @match        https://www.bilibili.com/andyplayer*
 // @run-at       document-start
@@ -74,6 +74,10 @@ function fmtCount(n) { n = Number(n) || 0; return n >= 1e4 ? (n / 1e4).toFixed(1
 function normalizeResult(v) {
   return { bvid: v.bvid, title: cleanText(v.title), up: cleanText(v.author), pic: fixPic(v.pic), duration: parseDur(v.duration), play: Number(v.play) || 0 };
 }
+// 排行榜/热门接口的视频对象（owner、stat 字段）
+function normalizeArchive(v) {
+  return { bvid: v.bvid, title: cleanText(v.title), up: cleanText(v.owner && v.owner.name), pic: fixPic(v.pic), duration: Number(v.duration) || 0, play: Number(v.stat && v.stat.view) || 0 };
+}
 function pickAudio(data) {
   const d = data && data.dash;
   if (d) {
@@ -94,7 +98,7 @@ function friendlyError(e) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { md5, mixinKey, wbiSign, normalizeResult, pickAudio, cleanText, fixPic, fmtTime, parseDur };
+  module.exports = { md5, mixinKey, wbiSign, normalizeResult, normalizeArchive, pickAudio, cleanText, fixPic, fmtTime, parseDur };
 }
 
 /* ================= 浏览器端 ================= */
@@ -193,6 +197,15 @@ function bootInner() {
   }
   const search = (keyword, page) => api('/x/web-interface/wbi/search/type', { search_type: 'video', keyword, page }, true)
     .then(d => ({ items: (d.result || []).map(normalizeResult), more: page < (d.numPages || 1) }));
+  // 推荐：音乐区排行（一次性列表），全站热门（分页）
+  async function rankMusic() {
+    let list;
+    try { list = (await api('/x/web-interface/ranking/v2', { rid: 1003, type: 'all' }, false)).list; }
+    catch (e) { list = (await api('/x/web-interface/ranking/v2', { rid: 3, type: 'all' }, false)).list; }
+    return { items: (list || []).map(normalizeArchive), more: false };
+  }
+  const popular = page => api('/x/web-interface/popular', { pn: page, ps: 20 }, false)
+    .then(d => ({ items: (d.list || []).map(normalizeArchive), more: !d.no_more }));
   const view = bvid => api('/x/web-interface/view', { bvid }, false);
   const playurl = (bvid, cid) => api('/x/player/wbi/playurl', { bvid, cid, fnval: 16, fnver: 0, fourk: 1 }, true);
 
@@ -205,7 +218,7 @@ button{font:inherit;color:inherit;background:#1d1d24;border:1px solid #2b2b35;bo
 button:hover{border-color:#ff5c7a;color:#ff5c7a}button.pri{background:#ff5c7a;border-color:#ff5c7a;color:#fff}
 input{font:inherit;color:inherit;background:#16161b;border:1px solid #2b2b35;border-radius:6px;padding:6px 10px;outline:none}input:focus{border-color:#ff5c7a}
 header{display:flex;gap:12px;align-items:center;padding:10px 16px;background:#131318;border-bottom:1px solid #22222a;flex-wrap:wrap}
-.logo{font-weight:700;color:#ff5c7a;font-size:18px}#q{flex:1;min-width:140px;max-width:480px}#login{margin-left:auto;color:#9a9aa8;font-size:12px}
+.logo{font-weight:700;color:#ff5c7a;font-size:18px;cursor:pointer}.tabs{display:flex;gap:8px;padding:4px 0 8px}#q{flex:1;min-width:140px;max-width:480px}#login{margin-left:auto;color:#9a9aa8;font-size:12px}
 #hist{padding:4px 16px;display:flex;gap:6px;flex-wrap:wrap}#hist button{font-size:12px;padding:2px 8px;border-radius:99px}
 main{flex:1;display:flex;min-height:0}#res{flex:1;overflow:auto;padding:8px 16px}
 #queue{width:320px;overflow:auto;background:#101014;border-left:1px solid #22222a;padding:8px}
@@ -391,7 +404,7 @@ footer{display:flex;gap:14px;align-items:center;padding:8px 16px;background:#131
   async function loadPage() {
     if (loading) return; loading = true; say('');
     try {
-      const r = await search(kw, page);
+      const r = kw ? await search(kw, page) : rec === 'rank' ? await rankMusic() : await popular(page);
       appendResults(r.items); page++;
       $('more').hidden = !r.more;
       if (!r.items.length && page === 2) say('没有结果');
@@ -404,12 +417,21 @@ footer{display:flex;gap:14px;align-items:center;padding:8px 16px;background:#131
     page = 1; $('res').replaceChildren(h('button', { id: 'more', class: 'more', hidden: '', on: { click: loadPage } }, '加载更多'));
     loadPage();
   }
+  // 推荐（默认页）
+  let rec = store.get('rec', 'rank');
+  function showRec(which) {
+    rec = which || rec; store.set('rec', rec); kw = ''; $('q').value = ''; page = 1;
+    const tab = (id, label) => h('button', { class: rec === id ? 'pri' : '', on: { click: () => showRec(id) } }, label);
+    $('res').replaceChildren(h('div', { class: 'tabs' }, tab('rank', '音乐排行'), tab('hot', '全站热门')),
+      h('button', { id: 'more', class: 'more', hidden: '', on: { click: loadPage } }, '加载更多'));
+    loadPage();
+  }
   $('go').onclick = doSearch;
+  document.querySelector('.logo').onclick = () => showRec();
   $('q').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
-  $('res').append(h('button', { id: 'more', class: 'more', hidden: '', on: { click: loadPage } }, '加载更多'));
 
   // ---- 初始化 ----
-  renderHist(); renderQueue(); updateBar(); syncPP();
+  renderHist(); renderQueue(); updateBar(); syncPP(); showRec();
   getWbi(false).then(() => {
     return nav || throttled(loadNav);
   }).then(n => {
