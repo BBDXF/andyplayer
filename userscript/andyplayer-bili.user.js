@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AndyPlayer Bili
 // @namespace    https://github.com/BBDXF/andyplayer
-// @version      0.1.1
+// @version      0.1.2
 // @description  访问 https://www.bilibili.com/andyplayer 打开极简 B 站音频播放器
 // @match        https://www.bilibili.com/andyplayer*
 // @run-at       document-start
@@ -100,15 +100,18 @@ if (typeof module !== 'undefined') {
 /* ================= 浏览器端 ================= */
 if (typeof window !== 'undefined' && typeof document !== 'undefined' && typeof module === 'undefined') boot();
 
-// 用全新文档替换 B 站 404 页：document.open 会终止原页面解析和脚本
+// 用解析好的新 <html> 替换整个文档根节点（同步生效，不依赖 document.write）
 function mountPage(inner) {
-  const html = '<!doctype html><html lang="zh-CN">' + inner + '</html>';
-  try { document.open(); document.write(html); document.close(); }
-  catch (e) {
-    console.warn('[AndyPlayer] document.write 失败，改用 innerHTML', e);
-    const root = document.documentElement || document.appendChild(document.createElement('html'));
-    root.innerHTML = inner;
-  }
+  const doc = new DOMParser().parseFromString('<!doctype html><html lang="zh-CN">' + inner + '</html>', 'text/html');
+  const root = document.adoptNode(doc.documentElement);
+  if (document.documentElement) document.replaceChild(root, document.documentElement);
+  else document.appendChild(root);
+  // 若原页面解析器仍在运行，移除它后续插入的节点
+  const mo = new MutationObserver(() => {
+    if (document.documentElement !== root) { document.documentElement && document.documentElement.remove(); document.appendChild(root); }
+  });
+  mo.observe(document, { childList: true });
+  addEventListener('load', () => mo.disconnect(), { once: true });
 }
 
 function boot() {
