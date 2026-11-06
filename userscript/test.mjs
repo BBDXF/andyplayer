@@ -1,0 +1,20 @@
+import { createRequire } from 'module';
+import assert from 'assert';
+import fs from 'fs';
+const m = createRequire(import.meta.url)('./andyplayer-bili.user.js');
+assert.equal(m.md5('abc'), '900150983cd24fb0d6963f7d28e17f72');
+assert.equal(m.md5('中文'), 'a7bac2239fcdcb3a067903d8077c4a07');
+// 与 bilibili.js 的实现对比（同一固定样本）
+const src = fs.readFileSync(new URL('../app/src/main/assets/plugins/bilibili.js', import.meta.url), 'utf8');
+const ref = new Function(src.split('function biliParseLink')[0] + '; return {biliMixin, biliSign, biliMd5};')();
+const img = '7cd084941338484aae1ad9425b84077c', sub = '4932caff0ff746eab6f01bf08b70ac45';
+assert.equal(m.mixinKey(img, sub), ref.biliMixin(img, sub));
+assert.equal(m.mixinKey(img, sub), 'ea1db124af3c7062474693fa704f4ff8');
+const p = { keyword: "a b!(c)", page: 1, search_type: 'video' };
+assert.equal(m.wbiSign(p, img, sub, 1700000000), ref.biliSign(p, img, sub, 1700000000));
+const r = m.normalizeResult({ bvid: 'BV1', title: '<em class="keyword">测</em>试 &amp; &quot;x&quot;', author: 'u', pic: '//i0.hdslb.com/a.jpg', duration: '3:05', play: 12 });
+assert.deepEqual(r, { bvid: 'BV1', title: '测试 & "x"', up: 'u', pic: 'https://i0.hdslb.com/a.jpg', duration: 185, play: 12 });
+assert.equal(m.pickAudio({ dash: { audio: [{ bandwidth: 1, baseUrl: 'a' }, { bandwidth: 5, baseUrl: 'b' }], flac: { audio: { bandwidth: 9, baseUrl: 'f' } }, dolby: { audio: [{ bandwidth: 7, baseUrl: 'd' }] } } }), 'f');
+assert.equal(m.pickAudio({ dash: { audio: [{ bandwidth: 1, base_url: 'a' }, { bandwidth: 5, baseUrl: 'b' }], flac: null } }), 'b');
+assert.equal(m.pickAudio({ durl: [{ url: 'z' }] }), 'z');
+console.log('all tests passed');
