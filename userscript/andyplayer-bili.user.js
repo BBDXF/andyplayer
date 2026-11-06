@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AndyPlayer Bili
 // @namespace    https://github.com/BBDXF/andyplayer
-// @version      0.1.2
+// @version      0.1.3
 // @description  访问 https://www.bilibili.com/andyplayer 打开极简 B 站音频播放器
 // @match        https://www.bilibili.com/andyplayer*
 // @run-at       document-start
@@ -88,7 +88,7 @@ function pickAudio(data) {
   return du ? du.url : '';
 }
 function friendlyError(e) {
-  if (e && e.status === 412) return '请求过于频繁，请稍后再试';
+  if (e && e.status === 412) return 'B 站风控拦截（412）：请先正常打开一次 bilibili.com 首页（最好登录），再回来重试';
   if (e && e.code === -101) return '未登录：可播放普通音质，登录 B 站后可获得更高音质';
   return (e && e.message) || '请求失败';
 }
@@ -115,7 +115,7 @@ function mountPage(inner) {
 }
 
 function boot() {
-  try { window.stop(); } catch (e) {}
+  // 注意：不能调用 window.stop()，在 document-start 调用会让 Chrome 永远不渲染页面
   try { bootInner(); } catch (e) {
     console.error('[AndyPlayer] 启动失败', e);
     try { document.body && (document.body.textContent = 'AndyPlayer 启动失败：' + e); } catch (_) {}
