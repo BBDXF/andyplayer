@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AndyPlayer Bili
 // @namespace    https://github.com/BBDXF/andyplayer
-// @version      0.1.0
+// @version      0.1.1
 // @description  访问 https://www.bilibili.com/andyplayer 打开极简 B 站音频播放器
 // @match        https://www.bilibili.com/andyplayer*
 // @run-at       document-start
@@ -100,8 +100,26 @@ if (typeof module !== 'undefined') {
 /* ================= 浏览器端 ================= */
 if (typeof window !== 'undefined' && typeof document !== 'undefined' && typeof module === 'undefined') boot();
 
+// 用全新文档替换 B 站 404 页：document.open 会终止原页面解析和脚本
+function mountPage(inner) {
+  const html = '<!doctype html><html lang="zh-CN">' + inner + '</html>';
+  try { document.open(); document.write(html); document.close(); }
+  catch (e) {
+    console.warn('[AndyPlayer] document.write 失败，改用 innerHTML', e);
+    const root = document.documentElement || document.appendChild(document.createElement('html'));
+    root.innerHTML = inner;
+  }
+}
+
 function boot() {
   try { window.stop(); } catch (e) {}
+  try { bootInner(); } catch (e) {
+    console.error('[AndyPlayer] 启动失败', e);
+    try { document.body && (document.body.textContent = 'AndyPlayer 启动失败：' + e); } catch (_) {}
+  }
+}
+
+function bootInner() {
 
   // ---- 存储 ----
   const store = {
@@ -176,7 +194,7 @@ function boot() {
   const playurl = (bvid, cid) => api('/x/player/wbi/playurl', { bvid, cid, fnval: 16, fnver: 0, fourk: 1 }, true);
 
   // ---- 页面骨架 ----
-  document.documentElement.innerHTML = `<head><meta charset="utf-8"><title>AndyPlayer · Bili</title>
+  mountPage(`<head><meta charset="utf-8"><title>AndyPlayer · Bili</title>
 <meta name="viewport" content="width=device-width,initial-scale=1"><style>
 *{box-sizing:border-box}html,body{margin:0;height:100%}
 body{background:#0d0d10;color:#e8e8ee;font:14px/1.4 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;display:flex;flex-direction:column;overflow:hidden}
@@ -206,7 +224,7 @@ footer{display:flex;gap:14px;align-items:center;padding:8px 16px;background:#131
 <span><button id="prev">⏮</button> <button id="pp" class="pri">▶</button> <button id="next">⏭</button></span>
 <div id="seek"><span id="tc">0:00</span><input id="sk" type="range" min="0" max="1000" value="0"><span id="td">0:00</span></div>
 <input id="vol" type="range" min="0" max="100" title="音量"><button id="mode"></button><button id="qtoggle">队列</button></footer>
-<audio id="au"></audio></body>`;
+<audio id="au"></audio></body>`);
   const $ = id => document.getElementById(id);
   // 安全构建节点：文本一律走 textContent
   function h(tag, props, ...kids) {
