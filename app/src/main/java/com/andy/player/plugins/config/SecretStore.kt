@@ -12,7 +12,7 @@ interface SecretStore {
 class PluginConfigRepository(private val store: SecretStore) {
     private val cache = ConcurrentHashMap<String, PluginUserConfig>()
     private val previous = ConcurrentHashMap<String, List<String>>()
-    fun get(id: String): PluginUserConfig = cache.computeIfAbsent(id) { store.load(id) }
+    fun get(id: String): PluginUserConfig = synchronized(cache) { cache.getOrPut(id) { store.load(id) } }
     @Synchronized fun save(id: String, config: PluginUserConfig, declarations: List<UserVariable>) {
         validate(config, declarations)
         val old = get(id)

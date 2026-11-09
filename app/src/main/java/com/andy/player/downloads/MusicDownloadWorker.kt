@@ -95,8 +95,8 @@ class MusicDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
     }
 
     private fun notification(title: String, percent: Int): ForegroundInfo {
-        val manager = applicationContext.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel("downloads", "音乐下载", NotificationManager.IMPORTANCE_LOW))
+        val manager = applicationContext.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (android.os.Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(NotificationChannel("downloads", "音乐下载", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(applicationContext, 1, Intent(applicationContext, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification = NotificationCompat.Builder(applicationContext, "downloads").setSmallIcon(R.drawable.ic_music)
             .setContentTitle("正在下载：$title").setContentText(if (percent >= 0) "$percent%" else "已连接，正在下载")

@@ -30,7 +30,7 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
     data class ConfigChange(val pluginId: String, val revision: Long)
     private val _configChanges = MutableStateFlow<ConfigChange?>(null)
     val configChanges = _configChanges.asStateFlow()
-    fun scopedClient(id: String?): OkHttpClient = if (id == null) httpClient else clients.computeIfAbsent(id) { PluginHttpAuth.client(httpClient) { configs.get(id) } }
+    fun scopedClient(id: String?): OkHttpClient = if (id == null) httpClient else synchronized(clients) { clients.getOrPut(id) { PluginHttpAuth.client(httpClient) { configs.get(id) } } }
     fun config(id: String): PluginUserConfig = configs.get(id)
     private fun variables(id: String): List<UserVariable> = _plugins.value.find { it.metadata.id == id }?.metadata?.userVariables.orEmpty()
     fun safeMessage(id: String, text: String): String {
@@ -143,7 +143,7 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
             val refreshAll = registry.getInt("metadata_schema", 0) < 4
             for (plugin in _plugins.value.filter { it.enabled && (it.metadata.capabilities.isEmpty() || refreshAll) }) {
                 val id = plugin.metadata.id
-                val runtime = runtimes.computeIfAbsent(id) { Runtime(id, File(directory, "$id.js").readText()) }
+                val runtime = synchronized(runtimes) { runtimes.getOrPut(id) { Runtime(id, File(directory, "$id.js").readText()) } }
                 val metadata = PluginJson.metadata(runtime.call(METADATA_SCRIPT))
                 mutex.withLock { persist(_plugins.value.map { if (it.metadata.id == id) it.copy(metadata = metadata) else it }) }
             }
@@ -176,7 +176,7 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
         if (!enabled) runtimes.remove(id)?.close()
         val old = _plugins.value.find { it.metadata.id == id }
         val metadata = if (enabled && old != null) {
-            val runtime = runtimes.computeIfAbsent(id) { Runtime(id, File(directory, "$id.js").readText()) }
+            val runtime = synchronized(runtimes) { runtimes.getOrPut(id) { Runtime(id, File(directory, "$id.js").readText()) } }
             PluginJson.metadata(runtime.call(METADATA_SCRIPT))
         } else old?.metadata
         persist(_plugins.value.map { if (it.metadata.id == id) it.copy(enabled = enabled, metadata = metadata ?: it.metadata) else it })
@@ -198,7 +198,7 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
         try {
             require(_plugins.value.any { it.metadata.id == id && it.enabled }) { "插件未安装或已禁用：$id" }
             require(id !in poisoned && poisoned.size < 4) { "插件运行超时，需重启应用" }
-            val runtime = runtimes.computeIfAbsent(id) { Runtime(id, File(directory, "$id.js").readText()) }
+            val runtime = synchronized(runtimes) { runtimes.getOrPut(id) { Runtime(id, File(directory, "$id.js").readText()) } }
             val arguments = PluginJson.gson.toJson(args)
             if (method == "onConfigChanged") runtime.call("JSON.stringify((plugin.onConfigChanged(),null))")
             else runtime.call("JSON.stringify(plugin[${PluginJson.gson.toJson(method)}].apply(plugin, $arguments))")

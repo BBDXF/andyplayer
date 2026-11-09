@@ -15,7 +15,7 @@ android {
     buildToolsVersion = "35.0.0"
     defaultConfig {
         applicationId = "com.andy.player"
-        minSdk = 26
+        minSdk = 23
         targetSdk = 35
         versionCode = (findProperty("appVersionCode") as String?)?.toInt() ?: git("rev-list", "--count", "HEAD")?.toIntOrNull() ?: 1
         versionName = (findProperty("appVersionName") as String?) ?: git("describe", "--tags", "--dirty")?.removePrefix("v") ?: "0.0.0-dev"
