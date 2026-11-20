@@ -2,6 +2,7 @@
 
 package com.andy.player.ui
 
+import kotlinx.coroutines.flow.collectLatest
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -71,6 +72,11 @@ fun PlayerApp(vm: AppViewModel) {
     DownloadFolderPicker(vm)
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); vm.message.value = null } }
     LaunchedEffect(error) { error?.let { snackbar.showSnackbar(it); vm.container.player.clearError() } }
+    LaunchedEffect(Unit) {
+        vm.container.player.replacedEvents.collectLatest {
+            if (snackbar.showSnackbar("已替换播放队列", actionLabel = "撤销", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) vm.container.player.undoReplace()
+        }
+    }
     LaunchedEffect(pluginMessage) { pluginMessage?.let {
         if (it == "仅试听片段") android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
         else snackbar.showSnackbar(it)
@@ -113,7 +119,8 @@ fun PlayerApp(vm: AppViewModel) {
                 "playlist" -> playlistSongs
                 else -> all
             }
-            SongListScreen(vm, title, songs, if (kind == "playlist") key.toLongOrNull() else null) { nav.popBackStack() }
+            val source = when (kind) { "folder" -> "文件夹 · $title"; "artist" -> "歌手 · $title"; "playlist" -> "歌单 · $title"; else -> title }
+            SongListScreen(vm, title, source, songs, if (kind == "playlist") key.toLongOrNull() else null) { nav.popBackStack() }
         }
         composable(Destination.Player.route) { FullPlayerScreen(vm) { nav.popBackStack() } }
         composable(Destination.PluginDetail.route) { stack -> PluginDetailScreen(vm, stack.arguments?.getString("id").orEmpty()) { nav.popBackStack() } }
@@ -258,18 +265,18 @@ private fun LibraryScreen(vm: AppViewModel, open: (String, String, String) -> Un
 }
 
 @Composable
-private fun SongListScreen(vm: AppViewModel, title: String, songs: List<Song>, playlistId: Long?, back: () -> Unit) {
+private fun SongListScreen(vm: AppViewModel, title: String, source: String, songs: List<Song>, playlistId: Long?, back: () -> Unit) {
     var selected by remember { mutableStateOf<Song?>(null) }
     CenteredColumn(840.dp) {
         ScreenHeader(title, subtitle = "${songs.size} 首", onBack = back)
         LazyColumn(contentPadding = PaddingValues(bottom = 12.dp)) {
             item {
-                Button(onClick = { vm.container.player.play(songs) }, enabled = songs.isNotEmpty(), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).height(42.dp)) {
+                Button(onClick = { vm.container.player.play(songs, source = source) }, enabled = songs.isNotEmpty(), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).height(42.dp)) {
                     Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(4.dp)); Text("播放全部")
                 }
             }
             if (songs.isEmpty()) item { EmptyHint("这里还没有歌曲") }
-            items(songs, key = { it.id }) { song -> SongRow(song, { vm.container.player.play(songs, songs.indexOf(song)) }, { selected = song }) }
+            items(songs, key = { it.id }) { song -> SongRow(song, { vm.container.player.play(songs, songs.indexOf(song), source) }, { selected = song }) }
         }
     }
     selected?.let { song -> SongActions(vm, song, playlistId) { selected = null } }

@@ -88,7 +88,7 @@ private fun LocalResults(vm: AppViewModel, query: String, hasOnline: Boolean) {
         if (query.isBlank()) item { LocalHelp(hasOnline) }
         else if (results.isEmpty()) item { EmptyHint("本地没有匹配的歌曲" + if (hasOnline) "，可切换到上方在线来源搜索" else "") }
         items(results, key = { it.song.id }) { hit ->
-            SongRow(hit.song, { vm.container.player.play(results.map { it.song }, results.indexOf(hit)) }, { selected = hit.song }, hit)
+            SongRow(hit.song, { vm.container.player.play(results.map { it.song }, results.indexOf(hit), "本地搜索 · $query") }, { selected = hit.song }, hit)
         }
     }
     selected?.let { song -> SongActions(vm, song, null) { selected = null } }
@@ -180,7 +180,7 @@ private fun OnlineResults(vm: AppViewModel) {
                 }
                 if (songs.isNotEmpty()) item { SectionTitle(if (searching) "单曲" else "推荐歌曲") }
             }
-            items(songs, key = { it.id }) { song -> SongRow(song, { vm.container.player.play(songs, songs.indexOf(song)) }, { selected = song }) }
+            items(songs, key = { it.id }) { song -> SongRow(song, { vm.container.player.play(songs, songs.indexOf(song), listOfNotNull(currentPlugin?.metadata?.name, if (searching) "搜索结果" else "推荐").joinToString(" · ")) }, { selected = song }) }
             item { Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 if (hasMore) FilledTonalButton(onClick = { vm.loadOnline() }, enabled = !loading) { Text("加载更多") }
                 else if (songs.isNotEmpty() || albums.isNotEmpty()) Text("已显示全部结果", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -16,6 +16,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.draw.alpha
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -92,6 +97,10 @@ fun MiniPlayer(vm: AppViewModel, open: () -> Unit, modifier: Modifier = Modifier
     val playing by vm.container.player.isPlaying.collectAsStateWithLifecycle()
     val position by vm.container.player.position.collectAsStateWithLifecycle()
     val duration by vm.container.player.duration.collectAsStateWithLifecycle()
+    var showQueue by remember { mutableStateOf(false) }
+    var menuSong by remember { mutableStateOf<Song?>(null) }
+    if (showQueue) QueueSheet(vm, { showQueue = false }) { menuSong = it }
+    menuSong?.let { SongActions(vm, it, null) { menuSong = null } }
     song?.let { current ->
         val live = PluginJson.isLive(current)
         val cover = rememberLocalCover(current, 256)
@@ -112,6 +121,7 @@ fun MiniPlayer(vm: AppViewModel, open: () -> Unit, modifier: Modifier = Modifier
                         Icon(if (playing) AppIcons.Pause else Icons.Default.PlayArrow, if (playing) "暂停" else "播放", tint = scheme.onPrimary)
                     }
                     IconButton(onClick = { vm.container.player.next() }) { Icon(AppIcons.SkipNext, "下一首") }
+                    IconButton(onClick = { showQueue = true }) { Icon(AppIcons.QueueMusicMirrored, "播放队列") }
                 }
                 if (!live) {
                     val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
@@ -174,7 +184,9 @@ private fun FullPlayerContent(vm: AppViewModel, back: () -> Unit) {
     val reloadLyrics = { force: Boolean -> forceLyrics = force; lyricsVersion++ }
     var dragging by remember(song?.id) { mutableStateOf<Float?>(null) }
     val scope = rememberCoroutineScope()
-    val pager = rememberPagerState { if (live) 1 else 2 }
+    val pages = if (live) listOf("封面", "队列") else listOf("封面", "歌词", "队列")
+    val pager = rememberPagerState { pages.size }
+    var widePane by rememberSaveable { mutableIntStateOf(0) }
     val cover = rememberLocalCover(song, 1024)
     val playFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(song != null) { if (song != null) runCatching { playFocus.requestFocus() } }
@@ -192,14 +204,14 @@ private fun FullPlayerContent(vm: AppViewModel, back: () -> Unit) {
             Row(Modifier.fillMaxWidth().height(if (wide) 56.dp else 52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = back) { Icon(Icons.Default.KeyboardArrowDown, "返回", Modifier.size(30.dp)) }
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    if (live || wide) Text(if (live) "正在直播" else "正在播放", style = MaterialTheme.typography.titleSmall)
-                    else listOf("封面", "歌词").forEachIndexed { i, t ->
-                        val on = pager.currentPage == i
+                    val tabs = if (wide) listOf(if (live) "直播" else "歌词", "队列") else pages
+                    tabs.forEachIndexed { i, t ->
+                        val on = if (wide) widePane == i else pager.currentPage == i
                         Text(t, style = MaterialTheme.typography.titleSmall, color = Color.White.copy(alpha = if (on) 1f else 0.5f), fontWeight = if (on) FW.Bold else FW.Medium,
-                            modifier = Modifier.tvFocus(CircleShape).clip(CircleShape).clickable { scope.launch { pager.animateScrollToPage(i) } }.padding(horizontal = 14.dp, vertical = 12.dp))
+                            modifier = Modifier.tvFocus(CircleShape).clip(CircleShape).clickable { if (wide) widePane = i else scope.launch { pager.animateScrollToPage(i) } }.padding(horizontal = 14.dp, vertical = 12.dp))
                     }
                 }
-                if (!live && (wide || pager.currentPage == 1)) Box {
+                if (!live && (if (wide) widePane == 0 else pages.getOrNull(pager.currentPage) == "歌词")) Box {
                     IconButton(onClick = { lyricMenu = true }, enabled = song != null) { Icon(AppIcons.Lyrics, "歌词选项") }
                     DropdownMenu(lyricMenu, { lyricMenu = false }) {
                         lyricBinding?.let { b ->
@@ -268,6 +280,9 @@ private fun FullPlayerContent(vm: AppViewModel, back: () -> Unit) {
                     else LyricsView(lyrics, position, showTranslation, hidden = lyricBinding?.hidden == true, search = { lyricPicker = true },
                         restore = { song?.let(vm.container.lyrics::unbind); reloadLyrics(false) }) { player.seek(it) }
                 }
+                val queuePane: @Composable () -> Unit = {
+                    QueueContent(vm, Modifier.fillMaxSize(), onCleared = back) { menuSong = it }
+                }
                 if (wide) Row(Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
@@ -279,17 +294,18 @@ private fun FullPlayerContent(vm: AppViewModel, back: () -> Unit) {
                         if (tall) { Spacer(Modifier.height(6.dp)); seekBar(); controls() } else Spacer(Modifier.height(8.dp))
                     }
                     Column(Modifier.weight(1.1f).fillMaxHeight()) {
-                        Box(Modifier.weight(1f).fillMaxWidth()) { lyricsPane() }
+                        Box(Modifier.weight(1f).fillMaxWidth()) { if (widePane == 1) queuePane() else lyricsPane() }
                         if (!tall) { seekBar(); controls() }
                     }
                 } else {
-                    HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), userScrollEnabled = !live) { page ->
-                        if (page == 0) Box(Modifier.fillMaxSize().padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
+                    HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f)) { page ->
+                        if (pages[page] == "队列") Box(Modifier.fillMaxSize().padding(horizontal = 4.dp)) { queuePane() }
+                        else if (page == 0) Box(Modifier.fillMaxSize().padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
                             SongArt(current, cover, Modifier.fillMaxWidth().aspectRatio(1f).shadow(28.dp, RoundedCornerShape(24.dp)), RoundedCornerShape(24.dp))
                         } else Box(Modifier.fillMaxSize().padding(horizontal = 28.dp), contentAlignment = Alignment.Center) { lyricsPane() }
                     }
-                    if (!live) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.Center) {
-                        repeat(2) { i -> Box(Modifier.padding(3.dp).size(if (pager.currentPage == i) 14.dp else 6.dp, 6.dp).clip(CircleShape).background(Color.White.copy(alpha = if (pager.currentPage == i) 0.9f else 0.35f))) }
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.Center) {
+                        repeat(pages.size) { i -> Box(Modifier.padding(3.dp).size(if (pager.currentPage == i) 14.dp else 6.dp, 6.dp).clip(CircleShape).background(Color.White.copy(alpha = if (pager.currentPage == i) 0.9f else 0.35f))) }
                     }
                     Column(Modifier.padding(horizontal = 28.dp)) {
                         Spacer(Modifier.height(14.dp))
@@ -301,18 +317,120 @@ private fun FullPlayerContent(vm: AppViewModel, back: () -> Unit) {
     }
     if (lyricPicker) song?.let { current -> LyricPickerSheet(vm, current, { lyricPicker = false }) { reloadLyrics(false) } }
     if (showQuality && !live) song?.let { current -> current.pluginId?.let { id -> QualityDialog(vm, current, id) { showQuality = false } } }
-    if (showQueue) ModalBottomSheet(onDismissRequest = { showQueue = false }, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-        Text("播放队列 · ${queue.size} 首", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
-        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 480.dp)) {
-            itemsIndexed(queue) { index, item ->
-                val cur = item.id == song?.id
-                ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent), headlineContent = { Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (cur) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) }, supportingContent = { Text(item.artist, maxLines = 1) },
-                    leadingContent = { if (cur) EqualizerBars(playing) else Text("${index + 1}", color = MaterialTheme.colorScheme.onSurfaceVariant) }, trailingContent = { IconButton(onClick = { showQueue = false; menuSong = item }) { Icon(Icons.Default.MoreVert, "歌曲操作") } }, modifier = Modifier.tvFocus(RoundedCornerShape(12.dp), 1.02f).clickable { player.select(index); showQueue = false })
-            }
-        }
+    if (showQueue) QueueSheet(vm, { showQueue = false }, onCleared = back) { menuSong = it }
+    menuSong?.let { SongActions(vm, it, null) { menuSong = null } }
+}
+
+@Composable
+fun QueueSheet(vm: AppViewModel, dismiss: () -> Unit, onCleared: () -> Unit = {}, onMenu: (Song) -> Unit) {
+    ModalBottomSheet(onDismissRequest = dismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        QueueContent(vm, Modifier.heightIn(max = 560.dp), MaterialTheme.colorScheme.surfaceContainer, onSelected = dismiss,
+            onCleared = { dismiss(); onCleared() }, onMenu = { dismiss(); onMenu(it) })
         Spacer(Modifier.height(24.dp))
     }
-    menuSong?.let { SongActions(vm, it, null) { menuSong = null } }
+}
+
+/** Queue header + editable list; shared by the bottom sheet and the full player's queue page/pane. */
+@Composable
+fun QueueContent(vm: AppViewModel, modifier: Modifier = Modifier, rowColor: Color = Color.Transparent, onSelected: () -> Unit = {}, onCleared: () -> Unit = {}, onMenu: (Song) -> Unit) {
+    val player = vm.container.player
+    val queue by player.queue.collectAsStateWithLifecycle()
+    val order by player.order.collectAsStateWithLifecycle()
+    val currentIndex by player.currentIndex.collectAsStateWithLifecycle()
+    val playing by player.isPlaying.collectAsStateWithLifecycle()
+    val shuffle by player.shuffle.collectAsStateWithLifecycle()
+    val repeat by player.repeat.collectAsStateWithLifecycle()
+    val source by player.source.collectAsStateWithLifecycle()
+    val scheme = MaterialTheme.colorScheme
+    val mode = when {
+        shuffle -> "随机播放"
+        repeat == androidx.media3.common.Player.REPEAT_MODE_ONE -> "单曲循环"
+        repeat == androidx.media3.common.Player.REPEAT_MODE_ALL -> "列表循环"
+        else -> "顺序播放"
+    }
+    // In shuffle mode show the real playback order; list-order editing (move) is disabled there since it wouldn't change what plays next.
+    val rows = if (shuffle && order.size == queue.size) order else queue.indices.toList()
+    val currentRow = rows.indexOf(currentIndex)
+    val canMove = !shuffle
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = (currentRow - 2).coerceAtLeast(0))
+    LaunchedEffect(shuffle) { if (currentRow >= 0) state.scrollToItem((currentRow - 2).coerceAtLeast(0)) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf<List<Song>?>(null) }
+    var dragIndex by remember { mutableStateOf<Int?>(null) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    var rowHeight by remember { mutableIntStateOf(1) }
+    val latestQueueSize by rememberUpdatedState(queue.size)
+    Column(modifier) {
+        Row(Modifier.padding(start = 24.dp, end = 12.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("播放队列 · ${queue.size} 首", style = MaterialTheme.typography.titleLarge)
+                Text(listOfNotNull(source?.let { "来自：$it" }, mode + if (shuffle) "（按实际播放顺序）" else "").joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            IconButton(onClick = { saving = queue }, enabled = queue.isNotEmpty()) { Icon(AppIcons.PlaylistAdd, "存为歌单") }
+            IconButton(onClick = { confirmClear = true }, enabled = queue.isNotEmpty()) { Icon(AppIcons.DeleteOutline, "清空队列") }
+        }
+        if (queue.isEmpty()) Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { Text("队列是空的", color = scheme.onSurfaceVariant) }
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), state = state) {
+            itemsIndexed(rows) { row, index ->
+                val item = queue.getOrNull(index) ?: return@itemsIndexed
+                val cur = index == currentIndex
+                val played = currentRow >= 0 && row < currentRow
+                val latestIndex by rememberUpdatedState(index)
+                var menu by remember { mutableStateOf(false) }
+                val dismissState = rememberSwipeToDismissBoxState(confirmValueChange = {
+                    if (it == SwipeToDismissBoxValue.EndToStart) player.remove(latestIndex)
+                    false
+                })
+                val dragging = dragIndex == index
+                SwipeToDismissBox(dismissState, enableDismissFromStartToEnd = false, gesturesEnabled = dragIndex == null,
+                    modifier = Modifier.zIndex(if (dragging) 1f else 0f).graphicsLayer { translationY = if (dragging) dragOffset else 0f }.onSizeChanged { rowHeight = it.height.coerceAtLeast(1) },
+                    backgroundContent = {
+                        Box(Modifier.fillMaxSize().background(scheme.errorContainer).padding(horizontal = 24.dp), contentAlignment = Alignment.CenterEnd) {
+                            Icon(AppIcons.DeleteOutline, "移除", tint = scheme.onErrorContainer)
+                        }
+                    }) {
+                    ListItem(colors = ListItemDefaults.colors(containerColor = if (dragging) scheme.surfaceContainerHighest else rowColor),
+                        headlineContent = { Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (cur) scheme.primary else scheme.onSurface) },
+                        supportingContent = { Text(item.artist, maxLines = 1) },
+                        leadingContent = { if (cur) EqualizerBars(playing) else Text("${row + 1}", color = scheme.onSurfaceVariant) },
+                        trailingContent = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box {
+                                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "队列操作") }
+                                    DropdownMenu(menu, { menu = false }) {
+                                        if (canMove) {
+                                            DropdownMenuItem({ Text("上移") }, { player.move(index, index - 1); menu = false }, enabled = index > 0)
+                                            DropdownMenuItem({ Text("下移") }, { player.move(index, index + 1); menu = false }, enabled = index < queue.lastIndex)
+                                        }
+                                        DropdownMenuItem({ Text("从队列移除") }, { player.remove(index); menu = false })
+                                        DropdownMenuItem({ Text("更多歌曲操作") }, { menu = false; onMenu(item) })
+                                    }
+                                }
+                                if (canMove) Icon(Icons.Default.Menu, "拖动排序", tint = scheme.onSurfaceVariant, modifier = Modifier.focusProperties { canFocus = false }.padding(8.dp).pointerInput(Unit) {
+                                    detectDragGestures(
+                                        onDragStart = { dragIndex = latestIndex; dragOffset = 0f },
+                                        onDragEnd = { dragIndex = null; dragOffset = 0f },
+                                        onDragCancel = { dragIndex = null; dragOffset = 0f },
+                                    ) { change, amount ->
+                                        change.consume()
+                                        val from = dragIndex ?: return@detectDragGestures
+                                        dragOffset += amount.y
+                                        val steps = (dragOffset / rowHeight).toInt()
+                                        val to = (from + steps).coerceIn(0, latestQueueSize - 1)
+                                        if (to != from) { player.move(from, to); dragIndex = to; dragOffset -= (to - from) * rowHeight }
+                                    }
+                                })
+                            }
+                        },
+                        modifier = Modifier.alpha(if (played && !dragging) 0.5f else 1f).tvFocus(RoundedCornerShape(12.dp), 1.02f).clickable { player.select(index); onSelected() })
+                }
+            }
+        }
+    }
+    saving?.let { songs -> AddSongsToPlaylistDialog(vm, songs.filterNot(PluginJson::isLive)) { saving = null } }
+    if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false }, title = { Text("清空播放队列？") }, text = { Text("会停止播放，不影响歌单和音乐文件。") },
+        confirmButton = { TextButton(onClick = { confirmClear = false; player.clear(); onCleared() }) { Text("清空") } },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("取消") } })
 }
 
 @Composable

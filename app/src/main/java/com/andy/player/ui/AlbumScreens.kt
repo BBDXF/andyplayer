@@ -76,7 +76,7 @@ fun AlbumDetailScreen(root: AppViewModel, pluginId: String, initial: Album, back
             }
             if (album.description.isNotBlank()) Text(album.description, modifier = Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { vm.allSongs { root.container.player.play(it) } }, enabled = !loading && songs.isNotEmpty(), modifier = Modifier.weight(1f).height(44.dp)) { Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(4.dp)); Text("播放全部") }
+                Button(onClick = { vm.allSongs { root.container.player.play(it, source = album.title) } }, enabled = !loading && songs.isNotEmpty(), modifier = Modifier.weight(1f).height(44.dp)) { Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(4.dp)); Text("播放全部") }
                 FilledTonalButton(onClick = { vm.allSongs { adding = it } }, enabled = !loading && songs.isNotEmpty(), modifier = Modifier.height(44.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { Icon(AppIcons.PlaylistAdd, null); Spacer(Modifier.width(4.dp)); Text("加歌单") }
                 FilledTonalButton(onClick = { vm.allSongs { root.downloadAll(it) } }, enabled = !loading && songs.isNotEmpty() && songs.none(PluginJson::isLive), modifier = Modifier.height(44.dp), contentPadding = PaddingValues(horizontal = 14.dp)) { Icon(AppIcons.Download, null); Spacer(Modifier.width(4.dp)); Text("下载") }
             }
@@ -85,7 +85,7 @@ fun AlbumDetailScreen(root: AppViewModel, pluginId: String, initial: Album, back
     val listContent: LazyListScope.() -> Unit = {
             error?.let { item { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) } }
             items(albums, key = { "album:${it.id}" }) { child -> AlbumRow(child) { open(pluginId, child) } }
-            items(songs, key = { it.id }) { song -> SongRow(song, { root.container.player.play(songs, songs.indexOf(song)) }, { selected = song }) }
+            items(songs, key = { it.id }) { song -> SongRow(song, { root.container.player.play(songs, songs.indexOf(song), album.title) }, { selected = song }) }
             item { Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) {
                 if (hasMore) TextButton(onClick = { vm.loadNext() }, enabled = !loading) { Text(if (error == null) "加载更多" else "重试") }
                 else Text("已加载全部", style = MaterialTheme.typography.labelSmall)

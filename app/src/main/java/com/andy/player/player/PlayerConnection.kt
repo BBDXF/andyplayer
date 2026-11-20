@@ -33,6 +33,19 @@ class PlayerConnection(context: Context) {
     val duration = _duration.asStateFlow()
     private val _queue = MutableStateFlow<List<Song>>(emptyList())
     val queue = _queue.asStateFlow()
+    private val _currentIndex = MutableStateFlow(-1)
+    val currentIndex = _currentIndex.asStateFlow()
+    private val _source = MutableStateFlow<String?>(null)
+    /** Human-readable origin of the current queue, e.g. "歌手 · 周杰伦"; null when unknown (single song or restored queue). */
+    val source = _source.asStateFlow()
+    private val _order = MutableStateFlow<List<Int>>(emptyList())
+    /** Queue indices in actual playback order (differs from list order when shuffle is on). */
+    val order = _order.asStateFlow()
+    private class Replaced(val songs: List<Song>, val index: Int, val positionMs: Long, val source: String?, val playing: Boolean)
+    private var replaced: Replaced? = null
+    private val _replacedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** Emits when play() replaced a different multi-song queue; the UI can offer undoReplace(). */
+    val replacedEvents = _replacedEvents.asSharedFlow()
     private val _shuffle = MutableStateFlow(false)
     val shuffle = _shuffle.asStateFlow()
     private val _repeat = MutableStateFlow(Player.REPEAT_MODE_OFF)
@@ -80,19 +93,49 @@ class PlayerConnection(context: Context) {
         _position.value = player.currentPosition.coerceAtLeast(0)
         _duration.value = player.duration.coerceAtLeast(0)
         _queue.value = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).toSong() }
+        _currentIndex.value = if (player.mediaItemCount > 0) player.currentMediaItemIndex else -1
+        _order.value = playbackOrder(player)
     }
 
-    fun play(songs: List<Song>, index: Int = 0) {
+    private fun playbackOrder(player: Player): List<Int> {
+        val timeline = player.currentTimeline
+        if (timeline.isEmpty) return emptyList()
+        val shuffle = player.shuffleModeEnabled
+        val result = ArrayList<Int>(timeline.windowCount)
+        var i = timeline.getFirstWindowIndex(shuffle)
+        while (i != C.INDEX_UNSET && result.size < timeline.windowCount) {
+            result += i
+            i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, shuffle)
+        }
+        return result
+    }
+
+    fun play(songs: List<Song>, index: Int = 0, source: String? = null) {
         if (songs.isEmpty()) return
         scope.launch {
             val player = withTimeoutOrNull(15_000) { controller.filterNotNull().first() }
             if (player == null) { _error.value = "连接播放器超时，请重新打开应用"; return@launch }
             _error.value = null
+            val old = _queue.value
+            replaced = if (old.size > 1 && old.map { it.id } != songs.map { it.id })
+                Replaced(old, player.currentMediaItemIndex, player.currentPosition, _source.value, player.isPlaying) else null
+            _source.value = source
             val selected = index.coerceIn(songs.indices)
             player.setMediaItems(songs.map { it.toMediaItem() }, selected, if (PluginJson.isLive(songs[selected])) C.TIME_UNSET else 0)
             player.prepare()
             player.play()
+            if (replaced != null) _replacedEvents.tryEmit(Unit)
         }
+    }
+    fun undoReplace() {
+        val saved = replaced ?: return
+        val player = controller.value ?: return
+        replaced = null
+        _source.value = saved.source
+        val index = saved.index.coerceIn(saved.songs.indices)
+        player.setMediaItems(saved.songs.map { it.toMediaItem() }, index, if (PluginJson.isLive(saved.songs[index])) C.TIME_UNSET else saved.positionMs)
+        player.prepare()
+        if (saved.playing) player.play()
     }
     fun enqueue(song: Song, next: Boolean = false) {
         scope.launch {
@@ -130,6 +173,32 @@ class PlayerConnection(context: Context) {
             if (it.playbackState == Player.STATE_IDLE) it.prepare()
             it.play()
         }
+    }
+    fun remove(index: Int) {
+        controller.value?.let {
+            if (index !in 0 until it.mediaItemCount) return
+            _queue.value = _queue.value.toMutableList().apply { removeAt(index) }
+            it.removeMediaItem(index)
+            if (it.mediaItemCount == 0) _source.value = null
+        }
+    }
+    /** Updates the local mirror immediately so drag-to-reorder doesn't flicker while the controller round-trips. */
+    fun move(from: Int, to: Int) {
+        controller.value?.let {
+            if (from == to || from !in 0 until it.mediaItemCount || to !in 0 until it.mediaItemCount) return
+            _queue.value = _queue.value.toMutableList().apply { add(to, removeAt(from)) }
+            _currentIndex.value = when (val cur = _currentIndex.value) {
+                from -> to
+                in (minOf(from, to)..maxOf(from, to)) -> if (from < to) cur - 1 else cur + 1
+                else -> cur
+            }
+            it.moveMediaItem(from, to)
+            replaced = null
+        }
+    }
+    fun clear() {
+        controller.value?.let { it.stop(); it.clearMediaItems() }
+        _source.value = null
     }
     fun toggleShuffle() { controller.value?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
     fun cycleRepeat() { controller.value?.let { it.repeatMode = (it.repeatMode + 1) % 3 } }
