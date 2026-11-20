@@ -383,16 +383,17 @@ fun QueueContent(vm: AppViewModel, modifier: Modifier = Modifier, rowColor: Colo
                 })
                 val dragging = dragIndex == index
                 SwipeToDismissBox(dismissState, enableDismissFromStartToEnd = false, gesturesEnabled = dragIndex == null,
-                    modifier = Modifier.zIndex(if (dragging) 1f else 0f).graphicsLayer { translationY = if (dragging) dragOffset else 0f }.onSizeChanged { rowHeight = it.height.coerceAtLeast(1) },
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp).zIndex(if (dragging) 1f else 0f).graphicsLayer { translationY = if (dragging) dragOffset else 0f }.onSizeChanged { rowHeight = it.height.coerceAtLeast(1) },
                     backgroundContent = {
-                        Box(Modifier.fillMaxSize().background(scheme.errorContainer).padding(horizontal = 24.dp), contentAlignment = Alignment.CenterEnd) {
+                        // Only paint the delete hint while actually swiping; otherwise translucent/transparent rows would show it through.
+                        if (dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart) Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(scheme.errorContainer).padding(horizontal = 24.dp), contentAlignment = Alignment.CenterEnd) {
                             Icon(AppIcons.DeleteOutline, "移除", tint = scheme.onErrorContainer)
                         }
                     }) {
-                    ListItem(colors = ListItemDefaults.colors(containerColor = if (dragging) scheme.surfaceContainerHighest else rowColor),
-                        headlineContent = { Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (cur) scheme.primary else scheme.onSurface) },
-                        supportingContent = { Text(item.artist, maxLines = 1) },
-                        leadingContent = { if (cur) EqualizerBars(playing) else Text("${row + 1}", color = scheme.onSurfaceVariant) },
+                    ListItem(colors = ListItemDefaults.colors(containerColor = when { dragging -> scheme.surfaceContainerHighest; cur -> scheme.primary.copy(alpha = 0.14f); else -> rowColor }),
+                        headlineContent = { Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = when { cur -> scheme.primary; played -> scheme.onSurface.copy(alpha = 0.45f); else -> scheme.onSurface }) },
+                        supportingContent = { Text(item.artist, maxLines = 1, color = scheme.onSurfaceVariant.copy(alpha = if (played) 0.45f else 1f)) },
+                        leadingContent = { if (cur) EqualizerBars(playing) else Text("${row + 1}", color = scheme.onSurfaceVariant.copy(alpha = if (played) 0.45f else 1f)) },
                         trailingContent = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box {
@@ -422,7 +423,7 @@ fun QueueContent(vm: AppViewModel, modifier: Modifier = Modifier, rowColor: Colo
                                 })
                             }
                         },
-                        modifier = Modifier.alpha(if (played && !dragging) 0.5f else 1f).tvFocus(RoundedCornerShape(12.dp), 1.02f).clickable { player.select(index); onSelected() })
+                        modifier = Modifier.tvFocus(RoundedCornerShape(12.dp), 1.02f).clip(RoundedCornerShape(12.dp)).clickable { player.select(index); onSelected() })
                 }
             }
         }
