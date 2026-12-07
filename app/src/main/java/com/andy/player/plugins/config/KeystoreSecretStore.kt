@@ -5,7 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import com.google.gson.Gson
 import java.security.KeyStore
-import java.util.Base64
+import com.andy.player.plugins.HostUtilities
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -33,9 +33,9 @@ class KeystoreSecretStore(context: Context) : SecretStore {
             val envelope = gson.fromJson(stored, Envelope::class.java)
             require(envelope.version == 1)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, Base64.getDecoder().decode(envelope.iv)))
+            cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, HostUtilities.decodeBytes(envelope.iv)))
             cipher.updateAAD(pluginId.toByteArray(Charsets.UTF_8))
-            return gson.fromJson(cipher.doFinal(Base64.getDecoder().decode(envelope.ciphertext)).toString(Charsets.UTF_8), PluginUserConfig::class.java)
+            return gson.fromJson(cipher.doFinal(HostUtilities.decodeBytes(envelope.ciphertext)).toString(Charsets.UTF_8), PluginUserConfig::class.java)
         } catch (_: Exception) { throw IllegalStateException("无法解密插件配置，请清除并重新填写（不会使用明文降级）") }
     }
     override fun save(pluginId: String, config: PluginUserConfig) {
@@ -44,7 +44,7 @@ class KeystoreSecretStore(context: Context) : SecretStore {
         cipher.updateAAD(pluginId.toByteArray(Charsets.UTF_8))
         val bytes = gson.toJson(config).toByteArray(Charsets.UTF_8)
         require(bytes.size <= 512 * 1024) { "配置超过 512 KB" }
-        val envelope = Envelope(iv = Base64.getEncoder().encodeToString(cipher.iv), ciphertext = Base64.getEncoder().encodeToString(cipher.doFinal(bytes)))
+        val envelope = Envelope(iv = HostUtilities.encodeBytes(cipher.iv), ciphertext = HostUtilities.encodeBytes(cipher.doFinal(bytes)))
         check(prefs.edit().putString(pluginId, gson.toJson(envelope)).commit()) { "无法保存加密配置" }
     }
     override fun clear(pluginId: String) { check(prefs.edit().remove(pluginId).commit()) { "无法清除配置" } }

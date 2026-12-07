@@ -4,7 +4,6 @@ import com.andy.player.data.Song
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import java.util.Base64
 import com.andy.player.plugins.config.UserVariable
 import com.andy.player.plugins.config.WebLoginPlan
 import com.andy.player.plugins.config.HeaderRules
@@ -76,7 +75,7 @@ object PluginJson {
         require(value.get("live")?.let { it.isJsonNull || (it.isJsonPrimitive && it.asJsonPrimitive.isBoolean) } != false) { "live 必须是布尔值" }
         val json = value.toString()
         // Stable identity is separate from a potentially expiring media URL.
-        val id = "plugin:$pluginId:${Base64.getUrlEncoder().withoutPadding().encodeToString(remoteId.toByteArray(Charsets.UTF_8))}"
+        val id = "plugin:$pluginId:${HostUtilities.urlEncodeNoPadding(remoteId.toByteArray(Charsets.UTF_8))}"
         return Song(id, "https://andy.invalid/plugin/$pluginId/$id", text("title"), text("artist", "未知歌手").ifBlank { "未知歌手" }, text("album"),
             value.get("duration")?.takeUnless { it.isJsonNull }?.asLong?.coerceAtLeast(0) ?: 0,
             isOnline = true, pluginId = pluginId, sourceJson = json)

@@ -72,7 +72,7 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
     private val mutex = Mutex()
     private val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
     private val runtimes = ConcurrentHashMap<String, Runtime>()
-    private val poisoned = ConcurrentHashMap.newKeySet<String>()
+    private val poisoned = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
     private val _plugins = MutableStateFlow(loadRegistry())
     val plugins = _plugins.asStateFlow()
     private val _logs = MutableStateFlow<List<PluginLog>>(emptyList())

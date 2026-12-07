@@ -5,8 +5,11 @@ object FileNames {
         val cleaned = value.replace(Regex("[\\p{Cntrl}<>:\"/\\\\|?*]"), "_").replace(Regex("\\s+"), " ").trim().trimEnd('.', ' ')
         val limited = buildString {
             var bytes = 0
-            for (codePoint in cleaned.codePoints().toArray()) {
+            var i = 0
+            while (i < cleaned.length) {
+                val codePoint = cleaned.codePointAt(i)
                 val char = String(Character.toChars(codePoint))
+                i += char.length
                 val count = char.toByteArray(Charsets.UTF_8).size
                 if (bytes + count > 100 || length + char.length > 90) break
                 append(char); bytes += count
