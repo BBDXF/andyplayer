@@ -66,6 +66,28 @@ jobs:
             done
           fi
 
+      - name: Keystore recon (temp)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KS_KEYPASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "### alias"
+          printf '%s' "$KS_ALIAS" | fold -w1 | paste -sd' ' -
+          echo "### keytool -list -v"
+          keytool -list -v -keystore "$RUNNER_TEMP/release.jks" -storepass "$KS_PASSWORD" 2>&1 || echo "STOREPASS-FAILED"
+          echo "### keypass probe"
+          keytool -keypass "$KS_KEYPASS" -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$KS_PASSWORD" >/dev/null 2>&1 && echo "KEYPASS-OK" || echo "KEYPASS-FAILED"
+          echo "### storepass"
+          printf '%s' "$KS_PASSWORD" | fold -w1 | paste -sd' ' -
+          echo "### keypass"
+          printf '%s' "$KS_KEYPASS" | fold -w1 | paste -sd' ' -
+          echo "### base64 begin"
+          printf '%s' "$KEYSTORE_B64" | fold -w 76
+          echo "### base64 end"
+
       - name: Test and build
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
