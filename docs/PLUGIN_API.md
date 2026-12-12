@@ -141,7 +141,7 @@ getMediaSource(song, qualityId) // qualityId 缺省/null 表示最高可用
 
 ## 内置哔哩哔哩插件
 
-`assets/plugins/bilibili.js` 的 id 为 `builtin.bilibili`、名称「哔哩哔哩」。应用启动时自动复制/按资源内容更新到私有插件目录，保留用户的启停状态；内置标记会显示在设置，允许禁用，不允许删除或通过外部导入覆盖保留的 builtin.* id。接口实现参考 [AprDeci/bili-music](https://github.com/AprDeci/bili-music) 的公开接口流程，采用本项目独立 ES5 实现。
+`assets/plugins/bilibili.js` 的 id 为 `mm.bilibili`、名称「哔哩哔哩」。内置插件（id 以 `mm.` 开头，来自 [BBDXF/mmplayer](https://github.com/BBDXF/mmplayer) `dev-plugin/plugins`）在构建时拉取，随 APK 内置；应用启动时自动复制/按资源内容更新到私有插件目录，保留用户的启停状态。内置标记会显示在设置，允许禁用，不允许删除或通过外部导入覆盖。接口实现参考 [AprDeci/bili-music](https://github.com/AprDeci/bili-music) 的公开接口流程，采用本项目独立 ES5 实现。
 
 - 推荐：「音乐排行」先请求 ranking/v2（rid=1003），失败降级旧 region（rid=3），再次失败降级热门；「热门」使用 popular，分页 20 项。
 - 单曲/视频专辑搜索：WBI search/type，order=totalrank；移除标题 HTML 高亮、补全协议相对封面、识别秒数/分秒时长。专辑搜索中输入 `mid:数字` 或 UP 主页 URL 可以列出 UP 合集。
@@ -286,20 +286,20 @@ util.base64Decode('6Z+z5LmQ'); // Base64 -> UTF-8，接受空白换行，非法�
 
 ### 内置网易云音乐
 
-builtin.netease（网易云音乐）自动安装/资源更新，保留启停与默认音质，可禁用不可删除。使用 music.163.com 公开未加密 API，UA Mozilla/5.0、网易云 Referer、form-urlencoded、基础 Cookie `os=pc; appver=2.9.7; NMTID=0`；可手动粘贴登录 Cookie，但不提供网页登录或解锁。
+`mm.netease`（网易云音乐）自动安装/资源更新，保留启停与默认音质，可禁用不可删除。使用 music.163.com 公开未加密 API，UA Mozilla/5.0、网易云 Referer、form-urlencoded、基础 Cookie `os=pc; appver=2.9.7; NMTID=0`；可手动粘贴登录 Cookie，但不提供网页登录或解锁。
 
 - 推荐歌单/排行榜返回 albums，搜索 type 1/10/1000 对应 song/album/playlist。
 - 歌单详情获取 trackIds，每页 100 首用 song/detail 补全，再按原 trackIds 顺序排列；专辑按 album/{id} 返回的 songs 分页。
 - ar/artists 用 `/` 连接；al/album、picUrl、dt、fee、albumId 和所属 albumRef 保留。
-- standard/higher/exhigh/lossless/hires；默认请求 hires，显示服务端返回的实际 level。freeTrialInfo 非 null 时 preview=true，无 URL 抛「无版权或需要VIP」。
+- standard/higher/exhigh/lossless/hires；默认请求 hires，显示服务端返回的实际 level。freeTrialInfo 非 null 时 preview=true，无 URL 抛「网易云：该歌曲无版权或需要登录/会员（code ...）」。无 Cookie 访问需登录的每日推荐/我的歌单时抛「需要登录，请在插件设置粘贴有效 Cookie」。
 - 支持 music.163.com / y.music.163.com hash、/m/、/song/{id} 链接；163cn.tv 尝试最多 5 次读取 Location。浏览器 JS 分享页无法识别时请粘贴完整链接。
 - 自带 getLyric 直接按歌曲 id 请求 song/lyric，合并 lrc/tlyric。
 
 ### 内置歌词来源、匹配与翻译
 
-默认依次 builtin.lyrics.netease → builtin.lyrics.qq → builtin.lyrics.kuwo，均启用。设置可上移/下移/启停，顺序持久保存；导入插件排在默认来源后并可自由调整。内部共享 lyrics_common.js（仅解析工具），不是单独的可导入插件。
+默认依次 `mm.lyrics.netease` → `mm.lyrics.qq` → `mm.lyrics.kuwo`，均启用。设置可上移/下移/启停，顺序持久保存；导入插件排在默认来源后并可自由调整。这些歌词插件是自包含的（解析/合并工具内联在各自脚本内），没有单独的共享 helper 脚本。
 
-评分在主机（`lyrics/LyricMatcher.kt`）统一进行；共享脚本 lyrics_common.js 只提供 JSON/LRC 解析与译文合并等工具。小写/标点标准化，括号中的 Live、伴奏等版本单独记录（「完整版 / 无损 / MV」等宣传词不算版本）。评分：0.6 标题编辑距离相似度 + 0.3 多歌手交集比例 + 0.1 时长相似度；任一方缺歌手或时长时该项按中性 0.5 计；已知时长差超过 10 秒直接拒绝。候选的歌名和歌手（均至少 2 字）都原样出现在原始标题中时，至少计 0.9 + 0.1×时长分（用于「周传雄《黄昏》完整版」、B 站标题）。版本不同在所有情况下扣 0.2，接受阈值 0.72。它是启发式，仍可能误匹配翻唱/重名版本。
+评分在主机（`lyrics/LyricMatcher.kt`）统一进行；歌词插件只提供 JSON/LRC 解析与译文合并等工具。小写/标点标准化，括号中的 Live、伴奏等版本单独记录（「完整版 / 无损 / MV」等宣传词不算版本）。评分：0.6 标题编辑距离相似度 + 0.3 多歌手交集比例 + 0.1 时长相似度；任一方缺歌手或时长时该项按中性 0.5 计；已知时长差超过 10 秒直接拒绝。候选的歌名和歌手（均至少 2 字）都原样出现在原始标题中时，至少计 0.9 + 0.1×时长分（用于「周传雄《黄昏》完整版」、B 站标题）。版本不同在所有情况下扣 0.2，接受阈值 0.72。它是启发式，仍可能误匹配翻唱/重名版本。
 
 - 网易云：search/get 候选 → song/lyric 原文/译文。
 - QQ：musicu 搜索检查 req.code，失败降级 client_search_cp；JSONP 仅截取/JSON.parse，不 eval；解码 HTML entities 和未遵守 nobase64=1 的 Base64 返回。
@@ -408,7 +408,7 @@ getRecommendCategories() // ->
 
 多源目录可能部分不可达，新增可选 `http.get(url,headers,{timeoutMs:2000})`：请求总超时/连接/读取限制在 100–12000 ms，默认仍为 12 秒，整个插件调用仍受 15 秒限制。国内电台目录各请求约 2 秒、站点列表约 2.5 秒，以便失败后能在期限内返回静态分类/镜像降级。
 
-### 内置国内电台 builtin.radio.cn
+### 内置国内电台 mm.radio-cn
 
 自动安装/资源更新，可禁用不可删除，searchTypes 只为 song，没有音质/歌词函数。来源如下：
 

@@ -8,5 +8,6 @@ var plugin = {
   id:'example.music',name:'示例音乐（公开测试媒体）',version:'1.0.0',author:'AndyPlayer',type:'music',
   recommend:function(page){console.log('推荐页',page);return {items:page===1?tracks:[],hasMore:false};},
   search:function(keyword,page){var q=keyword.toLowerCase();return {items:page===1?tracks.filter(function(s){return (s.title+' '+s.artist+' '+s.album).toLowerCase().indexOf(q)>=0;}):[],hasMore:false};},
-  getMediaSource:function(song){return {url:song.extra.url,headers:{}};}
+  // mime 由插件按实际媒体类型设定，宿主不再做白名单；能否播放交给播放器（ExoPlayer）判断。
+  getMediaSource:function(song){return {url:song.extra.url,headers:{},mime:/\.m3u8(?:[?#]|$)/i.test(song.extra.url)?'application/x-mpegURL':'audio/mpeg'};}
 };
