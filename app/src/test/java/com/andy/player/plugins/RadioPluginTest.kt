@@ -29,6 +29,18 @@ class RadioPluginTest {
         assertEquals("https://live.ximalaya.com/live/1635/a.m3u8", result.url)
         assertEquals("https://live.ximalaya.com/live/1635/a.m3u8?transcode=ts", result.backupUrls[0])
         assertTrue(result.backupUrls[1].endsWith("24.m3u8"))
+        assertEquals("application/x-mpegURL", result.mime)
+    }
+    @Test fun radioMimeInfersStreamFormatFromUrl() {
+        assertEquals("application/x-mpegURL", js("radioMime('https://live.example/a/index.m3u8')"))
+        assertEquals("application/x-mpegURL", js("radioMime('https://live.example/a.m3u8?token=1#frag')"))
+        assertEquals("audio/mpeg", js("radioMime('https://live.example/live/1/64k.mp3?x=1')"))
+        assertEquals("audio/aac", js("radioMime('https://live.example/a.aac')"))
+        assertEquals("audio/mp4", js("radioMime('https://live.example/a.m4a')"))
+        assertEquals("audio/ogg", js("radioMime('https://live.example/a.ogg')"))
+        assertEquals("video/mp2t", js("radioMime('https://live.example/a.ts')"))
+        assertEquals("video/x-flv", js("radioMime('https://live.example/a.flv')"))
+        assertEquals("null", js("radioMime('https://live.example/a')"))
     }
     @Test fun groupsSourcesAndUsesProvinceIdsForQingtingCategoryEndpoint() {
         val fixture = """
