@@ -37,6 +37,14 @@ class PluginJsonTest {
         assertTrue(source.preview)
         assertEquals("audio/flac", source.mime)
     }
+    @Test fun passesThroughAnyMimeForPlayback() {
+        // mime 由插件按实际媒体类型设定，宿主不做白名单；能否播放交给 ExoPlayer。
+        assertEquals("video/mp4", PluginJson.source("""{"url":"https://video.example/a","mime":"video/mp4"}""").mime)
+        assertEquals("video/webm", PluginJson.source("""{"url":"https://video.example/a","mime":"video/webm"}""").mime)
+        assertEquals("application/x-mpegURL", PluginJson.source("""{"url":"https://live.example/a.m3u8","mime":"application/x-mpegURL"}""").mime)
+        assertEquals("audio/aac; charset=utf-8", PluginJson.source("""{"url":"https://audio.example/a.aac","mime":"audio/aac; charset=utf-8"}""").mime)
+        assertNull(PluginJson.source("""{"url":"https://audio.example/a"}""").mime)
+    }
     @Test fun derivesOptionalCapabilitiesAndMapsAlbums() {
         val metadata = PluginJson.metadata("""{"id":"new","name":"新插件","version":"1","type":"music","recommend":true,"search":true,"getMediaSource":true,"getAlbumInfo":true,"resolveUrl":true,"getQualities":true,"capabilities":["fake"]}""")
         assertTrue(metadata.capabilities.containsAll(listOf("getAlbumInfo", "resolveUrl", "getQualities")))

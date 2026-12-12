@@ -105,8 +105,9 @@ object PluginJson {
             require(backup.scheme?.lowercase() in setOf("http", "https") && !backup.host.isNullOrBlank()) { "备用媒体地址必须是 HTTP/HTTPS" }
         }
         val preview = obj.get("preview")?.takeUnless { it.isJsonNull }?.asBoolean ?: false
+        // mime 由插件按实际媒体类型设定（音频/视频/HLS 等），不做白名单限制；
+        // 能否播放交给 ExoPlayer（PluginMediaSource.setMimeType）判断。下载路径单独防御 m3u8/网页。
         val mime = obj.get("mime")?.takeUnless { it.isJsonNull }?.asString
-        require(mime == null || mime.startsWith("audio/") || mime.startsWith("application/")) { "无效音频 mime" }
         return MediaSourceResult(url, headers, quality, backups, preview, mime)
     }
     fun songJson(song: Song): String = gson.toJson(song)
