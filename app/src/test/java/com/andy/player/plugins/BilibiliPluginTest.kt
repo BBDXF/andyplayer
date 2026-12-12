@@ -91,5 +91,27 @@ class BilibiliPluginTest {
         assertEquals("192K", source.quality!!.label)
         assertFalse(source.headers.containsKey("Cookie"))
         assertEquals(listOf("https://backup.example/audio.m4a"), source.backupUrls)
+        // 无 mimeType 的 DASH 音频项回退为 audio/mp4
+        assertEquals("audio/mp4", source.mime)
+    }
+    @Test fun getMediaSourceExposesAudioAndVideoMime() {
+        // 音频轨带 mimeType（如 audio/mp4; codecs="mp4a.40.2"）时透传干净 mime。
+        assertEquals("audio/mp4", js("biliMime({mimeType:'audio/mp4; codecs=\"mp4a.40.2\"'})"))
+        assertEquals("audio/webm", js("biliMime({mimeType:'audio/webm; codecs=\"opus\"'})"))
+        // 无 mimeType 的音频项（dash.audio 全是音频）回退 audio/mp4。
+        assertEquals("audio/mp4", js("biliMime({codecs:'avc1.640028,mp4a.40.2'})"))
+        assertEquals("audio/mp4", js("biliMime({})"))
+        assertEquals("audio/mp4", js("biliMime({codecs:'mp4a.40.2'})"))
+    }
+    @Test fun getMediaSourceReturnsVideoMimeForDurlFallback() {
+        // 只有 durl（视频分片）时，getMediaSource 归为 video/mp4。
+        // 预置 wbi/buvid 以跳过 WBI/导航请求，只命中 /playurl。
+        assertEquals("video/mp4", js("""
+            var saved={wbi:{img:'$img',sub:'$sub',time:Date.now()},buvid:{b3:'b3',b4:'b4'}};
+            var storage={get:function(k){return saved[k]||null;},set:function(k,v){saved[k]=v;}};
+            var http={get:function(url,headers){return {status:200,body:JSON.stringify({code:0,data:{durl:[{url:"https://cdn.example/video.flv",backup_url:[]}]}})};}};
+            var source=plugin.getMediaSource({extra:{bvid:'BV1xx411c7mD',cid:1}},null);
+            source.mime;
+        """.trimIndent()))
     }
 }
