@@ -59,7 +59,7 @@ class PluginAuthScriptTest {
             http.post=function(url,body,headers){posts++;if(headers.Cookie!=='qq-session=secret-token')throw new Error('missing cookie');return response({code:0,req:{code:0,data:{body:{song:{list:[]}}}}});};
             http.get=function(){gets++;return response({code:0,data:{song:{list:[]}}});};
         """.trimIndent()
-        assertEquals("0:1", PluginScriptHarness.evaluate("lyrics_qq.js", "qqSearch('title');posts+':'+gets", fixture))
-        assertEquals("1:0", PluginScriptHarness.evaluate("lyrics_qq.js", "envData.cookie='qq-session=secret-token';qqSearch('title');posts+':'+gets", fixture))
+        assertEquals("0:1", PluginScriptHarness.evaluate("lyrics-qq.js", "qqSearch('title');posts+':'+gets", fixture))
+        assertEquals("1:0", PluginScriptHarness.evaluate("lyrics-qq.js", "envData.cookie='qq-session=secret-token';qqSearch('title');posts+':'+gets", fixture))
     }
 }

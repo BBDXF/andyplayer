@@ -35,8 +35,6 @@ object PluginScriptHarness {
                 function response(value){return {status:200,headers:{},body:JSON.stringify(value)};}
             """.trimIndent(), "host", 1, null)
             val loader = javaClass.classLoader!!
-            context.evaluateString(scope, loader.getResourceAsStream("plugins/lyrics_common.js")!!.bufferedReader().use { it.readText() }, "lyrics_common.js", 1, null)
-            context.evaluateString(scope, loader.getResourceAsStream("plugins/config_common.js")!!.bufferedReader().use { it.readText() }, "config_common.js", 1, null)
             context.evaluateString(scope, fixture, "fixture", 1, null)
             if (asset != null) context.evaluateString(scope, loader.getResourceAsStream("plugins/$asset")!!.bufferedReader().use { it.readText() }, asset, 1, null)
             return Context.toString(context.evaluateString(scope, expression, "test", 1, null))

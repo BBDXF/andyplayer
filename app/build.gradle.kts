@@ -58,6 +58,60 @@ android {
         }
     }
 }
+// Builtin (non-example) plugins are fetched from mmplayer at build time, so this
+// private repo only keeps the example plugins. Offline builds reuse an existing copy.
+val mmPlayerPluginsUrl = "https://github.com/BBDXF/mmplayer/archive/refs/heads/dev-plugin.zip"
+val nonExamplePlugins = listOf(
+    "bilibili.js", "netease.js", "radio-cn.js",
+    "audius.js", "invidious.js", "navidrome.js", "qqmusic.js", "kugou.js", "kuwo.js", "radio-browser.js",
+    "lyrics-netease.js", "lyrics-qq.js", "lyrics-kuwo.js", "lrclib.js",
+)
+
+val syncBuiltinPlugins by tasks.registering {
+    group = "build"
+    description = "Fetch the non-example builtin plugins from mmplayer into src/main/assets/plugins."
+    outputs.upToDateWhen { false }
+    doLast {
+        val assetDir = File(project.projectDir, "src/main/assets/plugins").apply { mkdirs() }
+        val present = nonExamplePlugins.count { File(assetDir, it).exists() }
+        if (present == nonExamplePlugins.size) {
+            logger.lifecycle("Builtin plugins already present (${nonExamplePlugins.size}).")
+            return@doLast
+        }
+        val cache = File(project.buildDir, "plugin-cache").apply { mkdirs() }
+        val zip = File(cache, "mmplayer-dev-plugin.zip")
+        val downloadOk = runCatching {
+            providers.exec {
+                commandLine("curl", "-fsSL", "--connect-timeout", "20", "--max-time", "120", "-o", zip, mmPlayerPluginsUrl)
+            }.result.get()
+        }.isSuccess
+        if (downloadOk) {
+            val extract = File(cache, "extract").apply { deleteRecursively(); mkdirs() }
+            providers.exec { commandLine("unzip", "-q", "-o", zip, "-d", extract) }.result.get()
+            val root = extract.listFiles()?.firstOrNull { it.isDirectory }
+            val src = if (root != null) File(root, "plugins") else null
+            var copied = 0
+            if (src != null) {
+                for (f in nonExamplePlugins) {
+                    val from = File(src, f)
+                    if (from.exists()) {
+                        from.copyTo(File(assetDir, f), overwrite = true)
+                        copied++
+                    }
+                }
+            }
+            if (copied < nonExamplePlugins.size) {
+                logger.warn("Fetched ${copied}/${nonExamplePlugins.size} non-example plugins from mmplayer; missing ${nonExamplePlugins.size - copied}.")
+            }
+        } else {
+            logger.warn("Could not download mmplayer plugins (offline?); ${present}/${nonExamplePlugins.size} non-example plugins present.")
+        }
+    }
+}
+
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach { dependsOn(syncBuiltinPlugins) }
+tasks.matching { it.name.startsWith("process") && it.name.endsWith("Resources") }.configureEach { dependsOn(syncBuiltinPlugins) }
+
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 dependencies {
     implementation(libs.androidx.core)

@@ -90,7 +90,6 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
         JsonParser.parseString(orderPreferences.getString("order", "[]")).asJsonArray.map { it.asString }
     }.getOrDefault(emptyList()).let { saved -> (saved + DEFAULT_LYRICS_ORDER).distinct() })
     val lyricsOrder = _lyricsOrder.asStateFlow()
-    private val commonScript by lazy { context.assets.open("plugins/lyrics_common.js").bufferedReader().use { it.readText() } }
 
     private fun loadRegistry(): List<InstalledPlugin> = runCatching {
         val type = object : TypeToken<List<InstalledPlugin>>() {}.type
@@ -172,7 +171,7 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
                 mutex.withLock { persist(_plugins.value.map { if (it.metadata.id == id) it.copy(metadata = metadata) else it }) }
             }
             registry.edit().putInt("metadata_schema", 4).commit()
-        } catch (e: Exception) { log("builtin.bilibili", "错误", "初始化失败：${e.localizedMessage}"); _message.value = "插件初始化失败：${e.localizedMessage}" }
+        } catch (e: Exception) { log("初始化", "错误", "初始化失败：${e.localizedMessage}"); _message.value = "插件初始化失败：${e.localizedMessage}" }
         finally { ready.complete(Unit) }
     }
 
@@ -184,7 +183,7 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
         val metadata = try { PluginJson.metadata(probe.call(METADATA_SCRIPT)) }
         catch (e: Exception) { log(probeId, "错误", "导入失败：${e.cause?.localizedMessage ?: e.localizedMessage}"); throw e }
         finally { probe.close() }
-        require(builtin || !metadata.id.startsWith("builtin.")) { "内置插件 id 不允许导入覆盖" }
+        require(builtin || _plugins.value.none { it.metadata.id == metadata.id && it.builtin }) { "内置插件不允许导入覆盖" }
         require(metadata.id !in poisoned) { "该插件已超时，请重启应用后重试" }
         runtimes.remove(metadata.id)?.close()
         val file = AtomicFile(File(directory, "${metadata.id}.js"))
@@ -209,7 +208,7 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
     } }
 
     suspend fun delete(id: String) = withContext(Dispatchers.IO) { mutex.withLock {
-        require(_plugins.value.none { it.metadata.id == id && it.builtin } && !id.startsWith("builtin.")) { "内置插件只能禁用，不能删除" }
+        require(_plugins.value.none { it.metadata.id == id && it.builtin }) { "内置插件只能禁用，不能删除" }
         runtimes.remove(id)?.close()
         configs.clear(id, variables(id))
         persist(_plugins.value.filter { it.metadata.id != id })
@@ -407,8 +406,6 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
                 check(storage.edit().remove(key).commit()) { "删除插件数据失败" }; "null"
             })
             js.evaluate(HOST_SCRIPT)
-            js.evaluate(commonScript, "lyrics_common.js")
-            js.evaluate(context.assets.open("plugins/config_common.js").bufferedReader().use { it.readText() }, "config_common.js")
             js.evaluate(script, "$id.js")
             js.evaluate("plugin.capabilities = " + CAPABILITIES_SCRIPT)
             return js
@@ -445,9 +442,13 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
     }
 
     companion object {
-        private val DEFAULT_LYRICS_ORDER = listOf("builtin.lyrics.netease", "builtin.lyrics.qq", "builtin.lyrics.kuwo")
-        private val BUILTINS = listOf("builtin.bilibili" to "bilibili.js", "builtin.netease" to "netease.js", "builtin.radio.cn" to "radio_cn.js",
-            "builtin.lyrics.netease" to "lyrics_netease.js", "builtin.lyrics.qq" to "lyrics_qq.js", "builtin.lyrics.kuwo" to "lyrics_kuwo.js")
+        private val DEFAULT_LYRICS_ORDER = listOf("mm.lyrics.netease", "mm.lyrics.qq", "mm.lyrics.kuwo", "mm.lyrics.lrclib")
+        private val BUILTINS = listOf(
+            "mm.bilibili" to "bilibili.js", "mm.netease" to "netease.js", "mm.radio-cn" to "radio-cn.js",
+            "mm.audius" to "audius.js", "mm.invidious" to "invidious.js", "mm.navidrome" to "navidrome.js",
+            "mm.qqmusic" to "qqmusic.js", "mm.kugou" to "kugou.js", "mm.kuwo" to "kuwo.js", "mm.radio-browser" to "radio-browser.js",
+            "mm.lyrics.netease" to "lyrics-netease.js", "mm.lyrics.qq" to "lyrics-qq.js", "mm.lyrics.kuwo" to "lyrics-kuwo.js", "mm.lyrics.lrclib" to "lrclib.js",
+        )
         /** Newline-separated paste → trimmed, non-blank, deduplicated URL list (order preserved). */
         internal fun parsePluginUrls(text: String): List<String> = text.split('\n').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         /** GitHub blob page URLs are rewritten to their raw file URL; anything else passes through. */

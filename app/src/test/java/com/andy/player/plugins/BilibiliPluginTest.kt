@@ -18,8 +18,6 @@ class BilibiliPluginTest {
             })
             ScriptableObject.putProperty(scope, "crypto", crypto)
             context.evaluateString(scope, "var console={log:function(){},warn:function(){},error:function(){}};var env={get:function(){return null;},getAll:function(){return {};}};", "host", 1, null)
-            val cookieHelper = javaClass.classLoader!!.getResourceAsStream("plugins/config_common.js")!!.bufferedReader().use { it.readText() }
-            context.evaluateString(scope, cookieHelper, "config_common.js", 1, null)
             val script = javaClass.classLoader!!.getResourceAsStream("plugins/bilibili.js")!!.bufferedReader().use { it.readText() }
             context.evaluateString(scope, script, "bilibili.js", 1, null)
             return Context.toString(context.evaluateString(scope, expression, "test", 1, null))
@@ -56,7 +54,7 @@ class BilibiliPluginTest {
     }
     @Test fun normalizesTitlesImagesDurationsAndAlbumRefs() {
         assertEquals("62000", js("biliDuration('1:02')"))
-        val song = PluginJson.song("builtin.bilibili", com.google.gson.JsonParser.parseString(js("JSON.stringify(biliVideoSong({bvid:'BV1xx411c7mD',title:'<em class=\"keyword\">音乐</em> &amp; 测试',pic:'//i0.hdslb.com/cover.jpg',duration:12,videos:2,owner:{name:'歌手'}}))")).asJsonObject)
+        val song = PluginJson.song("mm.bilibili", com.google.gson.JsonParser.parseString(js("JSON.stringify(biliVideoSong({bvid:'BV1xx411c7mD',title:'<em class=\"keyword\">音乐</em> &amp; 测试',pic:'//i0.hdslb.com/cover.jpg',duration:12,videos:2,owner:{name:'歌手'}}))")).asJsonObject)
         assertEquals("音乐 & 测试", song.title)
         assertEquals(12000L, song.durationMs)
         assertEquals("https://i0.hdslb.com/cover.jpg", PluginJson.artwork(song))

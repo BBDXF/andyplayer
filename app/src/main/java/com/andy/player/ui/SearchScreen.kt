@@ -58,7 +58,6 @@ fun SearchScreen(vm: AppViewModel) {
             TextField(value = query, onValueChange = { vm.query.value = it }, singleLine = true, shape = CircleShape,
                 placeholder = { Text(when {
                     local -> "歌名、歌手、专辑、文件名"
-                    source == "builtin.radio.cn" -> "搜索电台名称"
                     else -> "在 ${current?.metadata?.name} 中搜索"
                 }) },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
@@ -71,7 +70,7 @@ fun SearchScreen(vm: AppViewModel) {
             if (!local) {
                 TextButton(onClick = { vm.submitSearch() }, enabled = query.isNotBlank()) { Text("搜索") }
                 if (current?.metadata?.capabilities?.contains("resolveUrl") == true)
-                    IconButton(onClick = { linkDialog = true }) { Icon(AppIcons.Link, if (source == "builtin.radio.cn") "打开直播流地址" else "打开分享链接") }
+                    IconButton(onClick = { linkDialog = true }) { Icon(AppIcons.Link, "打开分享链接") }
             }
         }
         if (local) LocalResults(vm, query, plugins.isNotEmpty())
@@ -197,11 +196,10 @@ private fun LinkDialog(vm: AppViewModel, pluginId: String, dismiss: () -> Unit) 
     val opener = LocalAlbumOpener.current
     var text by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    val radio = pluginId == "builtin.radio.cn"
-    AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text(if (radio) "打开直播流地址" else "打开分享链接") }, text = {
+    AlertDialog(onDismissRequest = { if (!busy) dismiss() }, title = { Text("打开分享链接") }, text = {
         Column {
-            OutlinedTextField(text, { text = it }, label = { Text(if (radio) "HTTP/HTTPS 直播流地址" else "分享链接") },
-                placeholder = { Text(if (radio) "https://… .m3u8 / .mp3 / .aac" else "歌曲 / 专辑 / 收藏夹 / 合集 URL") }, modifier = Modifier.tvTextField().fillMaxWidth())
+            OutlinedTextField(text, { text = it }, label = { Text("分享链接") },
+                placeholder = { Text("歌曲 / 专辑 / 收藏夹 / 合集 URL，电台插件也支持直播流地址") }, modifier = Modifier.tvTextField().fillMaxWidth())
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp))
         }
     }, confirmButton = {

@@ -5,7 +5,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RadioPluginTest {
-    private fun js(code: String, fixture: String = "") = PluginScriptHarness.evaluate("radio_cn.js", code, fixture)
+    private fun js(code: String, fixture: String = "") = PluginScriptHarness.evaluate("radio-cn.js", code, fixture)
     @Test fun qingtingFixedTimeExactHmacUrlAndBackup() {
         val value = PluginJson.source(js("nowMs=function(){return 1700000000000;};JSON.stringify(qtLiveSource('339'))"))
         assertEquals("https://lhttp.qtfm.cn/live/339/64k.mp3?app_id=web&ts=6553ff10&sign=e81ea865c3707ad713e38fd714fd11a0", value.url)
@@ -20,7 +20,7 @@ class RadioPluginTest {
         assertEquals(HostCrypto.md5("timestamp=1700000000000&key=f0fc4c668392f9f9a447e48584c214ee").uppercase(), js("ytSign({},'1700000000000')"))
     }
     @Test fun mapsStationsArtworkProgramsAndStableReturnedUrls() {
-        val qt = PluginJson.song("builtin.radio.cn", JsonParser.parseString(js("JSON.stringify(qtMap({content_id:339,title:'北京新闻广播',cover:'//pic.qtfm.cn/a.jpg',region:{title:'北京'},nowplaying:{title:'夜间新闻'}}))")).asJsonObject)
+        val qt = PluginJson.song("mm.radio-cn", JsonParser.parseString(js("JSON.stringify(qtMap({content_id:339,title:'北京新闻广播',cover:'//pic.qtfm.cn/a.jpg',region:{title:'北京'},nowplaying:{title:'夜间新闻'}}))")).asJsonObject)
         assertTrue(PluginJson.isLive(qt))
         assertEquals("蜻蜓 · 北京", qt.artist)
         assertEquals("夜间新闻", qt.album)
@@ -48,7 +48,7 @@ class RadioPluginTest {
         assertEquals("qt:cid:442", cats.first().firstLeaf().id)
         assertTrue(cats.first().contains("qt:cid:3"))
         assertEquals(31, cats[1].children.count { it.id.startsWith("xm:province:") })
-        val page = PluginJson.page("builtin.radio.cn", js("JSON.stringify(plugin.recommend(1,'qt:cid:3'))", fixture))
+        val page = PluginJson.page("mm.radio-cn", js("JSON.stringify(plugin.recommend(1,'qt:cid:3'))", fixture))
         assertEquals("北京广播", page.items.single().title)
         assertTrue(page.hasMore)
     }
@@ -71,7 +71,7 @@ class RadioPluginTest {
     }
     @Test fun unavailableYuntingFallsBackOnlyForOfficialNationalSeeds() {
         val fixture = "http.get=function(){return {status:503,body:'{}'};};"
-        val page = PluginJson.page("builtin.radio.cn", js("JSON.stringify(plugin.recommend(1,'yt:province:0'))", fixture))
+        val page = PluginJson.page("mm.radio-cn", js("JSON.stringify(plugin.recommend(1,'yt:province:0'))", fixture))
         assertEquals(listOf("中国之声", "经济之声"), page.items.map { it.title })
         val source = PluginJson.source(js("JSON.stringify(plugin.getMediaSource({title:'经济之声',extra:{source:'yt',stationId:'2',provinceCode:'0'}}))", fixture))
         assertEquals("https://ngcdn002.cnr.cn/live/jjzs/index.m3u8", source.url)
@@ -81,14 +81,14 @@ class RadioPluginTest {
         val fixture = """
             var called=[];
             storage.get=function(key){return key==='radio.local'?[{id:'xm:9',title:'北京音乐',artist:'喜马拉雅 · 北京',album:'节目',live:true,extra:{source:'xm'}}]:null;};
-            http.get=function(url,headers){called.push(url);if(headers['User-Agent']!=='AndyPlayer/1.0')throw new Error('UA');
+            http.get=function(url,headers){called.push(url);if(headers['User-Agent']!=='MmPlayer/1.0')throw new Error('UA');
               if(url.indexOf('search.qingting.fm')>=0)return response({errcode:0,data:{data:{docs:[{id:339,title:'北京新闻',cover:'//pic.qtfm.cn/a.jpg',type:'channel_live'}],numFound:31}}});
               if(url.indexOf('de1.api.radio-browser.info')>=0)return {status:503,body:'{}'};
               if(url.indexOf('fi1.api.radio-browser.info')>=0)return response([{stationuuid:'a',name:'北京FM',state:'北京',url_resolved:'https://cdn.example/fm',codec:'AAC'},{stationuuid:'b',name:' ',url:'https://bad.example/'},{stationuuid:'c',name:'电视',url:'https://tv.example/',codec:'H264'}]);
               throw new Error('unexpected URL');
             };
         """.trimIndent()
-        val page = PluginJson.page("builtin.radio.cn", js("JSON.stringify(plugin.search('北京',1))", fixture))
+        val page = PluginJson.page("mm.radio-cn", js("JSON.stringify(plugin.search('北京',1))", fixture))
         assertEquals(3, page.items.size)
         assertTrue(page.items.all(PluginJson::isLive))
         assertTrue(page.hasMore)
@@ -96,7 +96,7 @@ class RadioPluginTest {
     }
     @Test fun rawHttpStreamIsLiveAndNoDownloadOrQualityCapabilityIsDeclared() {
         val obj = JsonParser.parseString(js("JSON.stringify(plugin.resolveUrl('https://stream.example/live.m3u8'))")).asJsonObject
-        val song = PluginJson.song("builtin.radio.cn", obj.getAsJsonObject("song"))
+        val song = PluginJson.song("mm.radio-cn", obj.getAsJsonObject("song"))
         assertTrue(PluginJson.isLive(song))
         assertEquals("https://stream.example/live.m3u8", PluginJson.source(js("JSON.stringify(plugin.getMediaSource(plugin.resolveUrl('https://stream.example/live.m3u8').song))")).url)
         assertEquals("undefined", js("typeof plugin.getQualities"))

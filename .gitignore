@@ -7,3 +7,11 @@ local.properties
 *.iml
 *.log
 .DS_Store
+/dist/
+
+# Non-example builtin plugins are fetched from mmplayer at build time;
+# this private repo only keeps the example plugins.
+app/src/main/assets/plugins/*
+!app/src/main/assets/plugins/example_music.js
+!app/src/main/assets/plugins/example_lyrics.js
+.slim/deepwork/
