@@ -9,7 +9,7 @@ import com.andy.player.plugins.config.WebLoginPlan
 import com.andy.player.plugins.config.HeaderRules
 
 data class PluginMetadata(val id: String, val name: String, val version: String, val type: String, val author: String? = null,
-    val capabilities: Set<String> = emptySet(), val searchTypes: List<String> = emptyList(), val userVariables: List<UserVariable> = emptyList(), val login: WebLoginPlan? = null)
+    val description: String? = null, val capabilities: Set<String> = emptySet(), val searchTypes: List<String> = emptyList(), val userVariables: List<UserVariable> = emptyList(), val login: WebLoginPlan? = null)
 data class InstalledPlugin(val metadata: PluginMetadata, val enabled: Boolean = true, val builtin: Boolean = false)
 data class PluginPage(val items: List<Song>, val hasMore: Boolean, val albums: List<Album> = emptyList())
 data class Album(val id: String, val title: String, val artist: String = "", val artwork: String? = null, val description: String = "", val count: Int = 0, val extra: com.google.gson.JsonElement? = null)
@@ -35,7 +35,7 @@ object PluginJson {
         val type = required("type")
         require(type in setOf("music", "lyrics")) { "插件 type 必须是 music 或 lyrics" }
         fun has(method: String) = obj.get(method)?.asBoolean == true
-        if (type == "music") listOf("recommend", "search", "getMediaSource").forEach { require(has(it)) { "插件缺少方法 $it" } }
+        if (type == "music") listOf("search", "getMediaSource").forEach { require(has(it)) { "插件缺少方法 $it" } }
         // Lyrics plugins only search and fetch; the host scores and picks candidates.
         else listOf("searchLyrics", "getLyricById").forEach { require(has(it)) { "歌词插件缺少方法 $it" } }
         val name = required("name"); val version = required("version")
@@ -64,7 +64,8 @@ object PluginJson {
             require(url.scheme in listOf("https", "http") && !url.host.isNullOrBlank()) { "login.url 无效" }
             login.cookieDomains.orEmpty().forEach(HeaderRules::validatePattern)
         }
-        return PluginMetadata(id, name, version, type, obj.get("author")?.takeUnless { it.isJsonNull }?.asString, capabilities, searchTypes, variables, login?.copy(cookieDomains = login.cookieDomains.orEmpty()))
+        val description = obj.get("description")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.trim()?.takeIf { it.isNotEmpty() }
+        return PluginMetadata(id, name, version, type, obj.get("author")?.takeUnless { it.isJsonNull }?.asString, description, capabilities, searchTypes, variables, login?.copy(cookieDomains = login.cookieDomains.orEmpty()))
     }
 
     fun song(pluginId: String, value: JsonObject): Song {
@@ -147,6 +148,9 @@ object PluginJson {
     }
     fun albumRef(song: Song): Album? = runCatching { album(JsonParser.parseString(song.sourceJson).asJsonObject.get("albumRef")) }.getOrNull()
     fun qualityOverride(song: Song): String? = runCatching { JsonParser.parseString(song.sourceJson).asJsonObject.get("_andyQualityId")?.asString }.getOrNull()
+    /** Resolve chain (desktop onlinepage.tsx + PluginManager.resolve): explicit argument > per-song override > plugin preference; "highest"/blank = the plugin default. */
+    fun requestedQuality(song: Song, qualityId: String?, preferred: String?): String? =
+        (qualityId ?: qualityOverride(song) ?: preferred)?.takeUnless { it == "highest" || it.isBlank() }
     fun withQuality(song: Song, id: String): Song {
         val obj = JsonParser.parseString(song.sourceJson ?: error("歌曲缺少插件来源")).asJsonObject
         obj.addProperty("_andyQualityId", id)

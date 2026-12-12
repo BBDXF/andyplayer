@@ -9,12 +9,18 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.WorkInfo
@@ -32,6 +38,10 @@ fun PluginSettings(vm: AppViewModel, openDetail: (String) -> Unit = {}) {
     var viewed by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<InstalledPlugin?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var showUrlImport by remember { mutableStateOf(false) }
+    var urlText by rememberSaveable { mutableStateOf("") }
+    val urlField = FocusRequester()
+    var urlBusy by remember { mutableStateOf(false) }
     val folder by vm.container.downloads.folderState.collectAsStateWithLifecycle()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { vm.action { busy = true; try { vm.container.plugins.import(it); vm.message.value = "插件已导入并启用" } finally { busy = false } } }
@@ -48,7 +58,11 @@ fun PluginSettings(vm: AppViewModel, openDetail: (String) -> Unit = {}) {
         SettingsGroup("插件", hint = "插件可访问网络并执行 JavaScript，仅导入可信来源。") {
             SettingsRow("导入 .js 插件", icon = AppIcons.UploadFile, enabled = !busy, onClick = { context.safeLaunch { picker.launch(arrayOf("*/*")) } })
             SettingsDivider()
+            SettingsRow("从链接导入", subtitle = "粘贴一个或多个插件 .js 地址，支持 GitHub 页面", icon = AppIcons.Link, enabled = !busy, onClick = { showUrlImport = true })
+            SettingsDivider()
             SettingsRow("安装示例插件", icon = AppIcons.Extension, enabled = !busy, onClick = { vm.action { busy = true; try { vm.container.plugins.installSamples(); vm.message.value = "示例插件已安装" } finally { busy = false } } })
+            SettingsDivider()
+            SettingsRow("全部插件日志", subtitle = "含导入失败记录", icon = AppIcons.Description, onClick = { viewed = "*" })
             SettingsDivider()
             SettingsRow("全部插件日志", subtitle = "含导入失败记录", icon = AppIcons.Description, onClick = { viewed = "*" })
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
@@ -92,13 +106,45 @@ fun PluginSettings(vm: AppViewModel, openDetail: (String) -> Unit = {}) {
     }, confirmButton = { TextButton(onClick = { viewed = null }) { Text("关闭") } }) }
     deleting?.let { plugin -> AlertDialog(onDismissRequest = { deleting = null }, title = { Text("删除插件？") }, text = { Text("删除「${plugin.metadata.name}」及其存储。歌单中的来源记录保留，但需重新安装同 id 插件才能播放。") },
         confirmButton = { TextButton(onClick = { vm.action { vm.container.plugins.delete(plugin.metadata.id) }; deleting = null }) { Text("删除") } }, dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } }) }
+    if (showUrlImport) {
+        var text by rememberSaveable { mutableStateOf("") }
+        val focus = remember { FocusRequester() }
+        val importUrl = {
+            val urls = com.andy.player.plugins.PluginManager.parsePluginUrls(text)
+            if (urls.isNotEmpty()) vm.action {
+                busy = true
+                try {
+                    val names = urls.mapNotNull { url -> runCatching { vm.container.plugins.installFromUrl(url) }.getOrNull() }
+                    if (names.isNotEmpty()) vm.message.value = if (names.size == 1) "已安装 ${names.first()}" else "已安装 ${names.size} 个插件"
+                    else vm.message.value = "没有成功导入的插件，请检查地址"
+                } finally { busy = false }
+            }
+            showUrlImport = false
+        }
+        AlertDialog(onDismissRequest = { showUrlImport = false }, title = { Text("从链接导入插件") },
+            text = {
+                Column {
+                    Text("粘贴一个或多个插件 .js 链接（每行一个）。GitHub 的 blob 页面链接会自动转成原始文件。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(value = text, onValueChange = { text = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp).focusRequester(focus), enabled = !busy,
+                        placeholder = { Text("https://raw.githubusercontent.com/…/plugin.js") },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
+                        keyboardActions = KeyboardActions(onDone = { importUrl() }))
+                }
+            },
+            confirmButton = { TextButton(onClick = { importUrl() }, enabled = !busy && com.andy.player.plugins.PluginManager.parsePluginUrls(text).isNotEmpty()) { Text(if (busy) "导入中…" else "导入") } },
+            dismissButton = { TextButton(onClick = { showUrlImport = false }, enabled = !busy) { Text("取消") } })
+        LaunchedEffect(showUrlImport) { if (showUrlImport) focus.requestFocus() }
+    }
 }
 
 @Composable
 private fun PluginBlock(vm: AppViewModel, plugin: InstalledPlugin, priority: Int, lyricsPlugins: List<InstalledPlugin>, openDetail: (String) -> Unit, viewLog: (String) -> Unit, delete: (InstalledPlugin) -> Unit) {
     Column {
         SettingsRow(plugin.metadata.name + if (plugin.builtin) " · 内置" else "",
-            subtitle = "${plugin.metadata.version} · ${if (plugin.metadata.type == "music") "音乐" else "歌词优先级 ${priority + 1}"} · ${plugin.metadata.id}",
+            subtitle = buildString {
+                append("${plugin.metadata.version} · ${if (plugin.metadata.type == "music") "音乐" else "歌词优先级 ${priority + 1}"} · ${plugin.metadata.id}")
+                plugin.metadata.description?.let { append("\n$it") }
+            },
             icon = if (plugin.metadata.type == "music") AppIcons.MusicNote else AppIcons.Lyrics,
             trailing = { Switch(plugin.enabled, { enabled -> vm.action { vm.container.plugins.setEnabled(plugin.metadata.id, enabled) } }) })
         FlowRow(Modifier.padding(start = 56.dp, end = 8.dp, bottom = 4.dp)) {
