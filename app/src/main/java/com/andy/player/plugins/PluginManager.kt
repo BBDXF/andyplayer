@@ -183,15 +183,18 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
         val metadata = try { PluginJson.metadata(probe.call(METADATA_SCRIPT)) }
         catch (e: Exception) { log(probeId, "错误", "导入失败：${e.cause?.localizedMessage ?: e.localizedMessage}"); throw e }
         finally { probe.close() }
-        require(builtin || _plugins.value.none { it.metadata.id == metadata.id && it.builtin }) { "内置插件不允许导入覆盖" }
+        val existing = _plugins.value.find { it.metadata.id == metadata.id }
+        // "内置"仅表示安装包预置，用户导入（URL/文件）均可更新；覆盖时保留 builtin 标志，
+        // 避免应用启动时的内置同步把更新的文件覆盖回预置版本。
+        val keepBuiltin = builtin || existing?.builtin == true
         require(metadata.id !in poisoned) { "该插件已超时，请重启应用后重试" }
         runtimes.remove(metadata.id)?.close()
         val file = AtomicFile(File(directory, "${metadata.id}.js"))
         val output = file.startWrite()
         try { output.write(script.toByteArray(Charsets.UTF_8)); file.finishWrite(output) }
         catch (e: Exception) { file.failWrite(output); throw e }
-        val enabled = if (builtin) _plugins.value.find { it.metadata.id == metadata.id }?.enabled ?: true else true
-        persist(_plugins.value.filter { it.metadata.id != metadata.id } + InstalledPlugin(metadata, enabled, builtin))
+        val enabled = if (keepBuiltin) existing?.enabled ?: true else true
+        persist(_plugins.value.filter { it.metadata.id != metadata.id } + InstalledPlugin(metadata, enabled, keepBuiltin))
         log(metadata.id, "信息", "已安装 ${metadata.name} ${metadata.version}")
         metadata.name
     }
