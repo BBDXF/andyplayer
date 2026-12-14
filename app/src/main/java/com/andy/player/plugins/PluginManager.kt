@@ -69,6 +69,9 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
     }
     private val directory = File(context.filesDir, "plugins").apply { mkdirs() }
     private val registry = context.getSharedPreferences("plugin_registry", Context.MODE_PRIVATE)
+    /** 被用户删除过的插件 id 集合；预置插件一旦被删，启动时不再自动恢复。 */
+    private val deletedPlugins: MutableSet<String> =
+        registry.getString("deleted_plugins", null)?.split(',')?.filter { it.isNotBlank() }?.toMutableSet() ?: mutableSetOf()
     private val mutex = Mutex()
     private val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
     private val runtimes = ConcurrentHashMap<String, Runtime>()
@@ -150,16 +153,17 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
         } catch (e: IllegalArgumentException) { throw e }
         catch (e: Exception) { throw IllegalArgumentException("插件 URL 无法读取：${e.localizedMessage}", e) }
         require(out.size() <= 1024 * 1024) { "插件文件超过 1 MB" }
-        install(out.toString("UTF-8").removePrefix("\uFEFF"), builtin = false).let { it }
+        install(out.toString("UTF-8").removePrefix("\uFEFF")).let { it }
     }
 
     suspend fun initialize() = withContext(Dispatchers.IO) {
         try {
             for ((id, asset) in BUILTINS) {
                 try {
+                    // 已安装、或曾被用户删除的预置插件，一律不自动安装/恢复。
+                    if (id in deletedPlugins || _plugins.value.any { it.metadata.id == id }) continue
                     val script = context.assets.open("plugins/$asset").bufferedReader().use { it.readText() }
-                    val installed = _plugins.value.find { it.metadata.id == id }
-                    if (installed?.builtin != true || !File(directory, "$id.js").exists() || File(directory, "$id.js").readText() != script) install(script, builtin = true)
+                    install(script)
                 } catch (e: Exception) { log(id, "错误", "内置插件初始化失败：${e.localizedMessage}"); _message.value = "插件 $id 初始化失败" }
             }
             // Upgrade metadata of already imported plugins without executing disabled scripts.
@@ -176,25 +180,20 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
     }
 
     /** Installs [script]; returns the plugin's display name (used by URL installers, ignored by others). */
-    private suspend fun install(script: String, builtin: Boolean = false): String = mutex.withLock {
+    private suspend fun install(script: String): String = mutex.withLock {
         require(poisoned.size < 4) { "过多插件运行超时，请重启应用后再导入" }
         val probeId = "import-${System.nanoTime()}"
         val probe = Runtime(probeId, script)
         val metadata = try { PluginJson.metadata(probe.call(METADATA_SCRIPT)) }
         catch (e: Exception) { log(probeId, "错误", "导入失败：${e.cause?.localizedMessage ?: e.localizedMessage}"); throw e }
         finally { probe.close() }
-        val existing = _plugins.value.find { it.metadata.id == metadata.id }
-        // "内置"仅表示安装包预置，用户导入（URL/文件）均可更新；覆盖时保留 builtin 标志，
-        // 避免应用启动时的内置同步把更新的文件覆盖回预置版本。
-        val keepBuiltin = builtin || existing?.builtin == true
         require(metadata.id !in poisoned) { "该插件已超时，请重启应用后重试" }
         runtimes.remove(metadata.id)?.close()
         val file = AtomicFile(File(directory, "${metadata.id}.js"))
         val output = file.startWrite()
         try { output.write(script.toByteArray(Charsets.UTF_8)); file.finishWrite(output) }
         catch (e: Exception) { file.failWrite(output); throw e }
-        val enabled = if (keepBuiltin) existing?.enabled ?: true else true
-        persist(_plugins.value.filter { it.metadata.id != metadata.id } + InstalledPlugin(metadata, enabled, keepBuiltin))
+        persist(_plugins.value.filter { it.metadata.id != metadata.id } + InstalledPlugin(metadata, enabled = true))
         log(metadata.id, "信息", "已安装 ${metadata.name} ${metadata.version}")
         metadata.name
     }
@@ -211,7 +210,9 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
     } }
 
     suspend fun delete(id: String) = withContext(Dispatchers.IO) { mutex.withLock {
-        require(_plugins.value.none { it.metadata.id == id && it.builtin }) { "内置插件只能禁用，不能删除" }
+        // 所有插件一视同仁，均可删除；记录 id，防止预置插件在下次启动时被自动恢复。
+        deletedPlugins += id
+        check(registry.edit().putString("deleted_plugins", deletedPlugins.sorted().joinToString(",")).commit()) { "无法保存插件删除状态" }
         runtimes.remove(id)?.close()
         configs.clear(id, variables(id))
         persist(_plugins.value.filter { it.metadata.id != id })

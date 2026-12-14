@@ -30,7 +30,7 @@ import com.andy.player.ui.AppViewModel.Companion.LOCAL_SOURCE
 @Composable
 fun SearchScreen(vm: AppViewModel) {
     val installed by vm.container.plugins.plugins.collectAsStateWithLifecycle()
-    val plugins = installed.filter { it.enabled && it.metadata.type == "music" }.sortedByDescending { it.builtin }
+    val plugins = installed.filter { it.enabled && it.metadata.type == "music" }
     val source by vm.searchSource.collectAsStateWithLifecycle()
     val query by vm.query.collectAsStateWithLifecycle()
     val current = plugins.find { it.metadata.id == source }

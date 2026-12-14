@@ -140,7 +140,7 @@ fun PluginSettings(vm: AppViewModel, openDetail: (String) -> Unit = {}) {
 @Composable
 private fun PluginBlock(vm: AppViewModel, plugin: InstalledPlugin, priority: Int, lyricsPlugins: List<InstalledPlugin>, openDetail: (String) -> Unit, viewLog: (String) -> Unit, delete: (InstalledPlugin) -> Unit) {
     Column {
-        SettingsRow(plugin.metadata.name + if (plugin.builtin) " · 内置" else "",
+        SettingsRow(plugin.metadata.name,
             subtitle = buildString {
                 append("${plugin.metadata.version} · ${if (plugin.metadata.type == "music") "音乐" else "歌词优先级 ${priority + 1}"} · ${plugin.metadata.id}")
                 plugin.metadata.description?.let { append("\n$it") }
@@ -150,7 +150,7 @@ private fun PluginBlock(vm: AppViewModel, plugin: InstalledPlugin, priority: Int
         FlowRow(Modifier.padding(start = 56.dp, end = 8.dp, bottom = 4.dp)) {
             TextButton(onClick = { openDetail(plugin.metadata.id) }) { Text("配置 / 登录") }
             TextButton(onClick = { viewLog(plugin.metadata.id) }) { Text("日志") }
-            if (!plugin.builtin) TextButton(onClick = { delete(plugin) }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            TextButton(onClick = { delete(plugin) }) { Text("删除", color = MaterialTheme.colorScheme.error) }
             if (plugin.metadata.type == "lyrics") {
                 TextButton(onClick = { vm.action { vm.container.plugins.moveLyrics(plugin.metadata.id, -1) } }, enabled = priority > 0) { Text("上移") }
                 TextButton(onClick = { vm.action { vm.container.plugins.moveLyrics(plugin.metadata.id, 1) } }, enabled = priority < lyricsPlugins.lastIndex) { Text("下移") }

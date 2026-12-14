@@ -10,7 +10,7 @@ import com.andy.player.plugins.config.HeaderRules
 
 data class PluginMetadata(val id: String, val name: String, val version: String, val type: String, val author: String? = null,
     val description: String? = null, val capabilities: Set<String> = emptySet(), val searchTypes: List<String> = emptyList(), val userVariables: List<UserVariable> = emptyList(), val login: WebLoginPlan? = null)
-data class InstalledPlugin(val metadata: PluginMetadata, val enabled: Boolean = true, val builtin: Boolean = false)
+data class InstalledPlugin(val metadata: PluginMetadata, val enabled: Boolean = true)
 data class PluginPage(val items: List<Song>, val hasMore: Boolean, val albums: List<Album> = emptyList())
 data class Album(val id: String, val title: String, val artist: String = "", val artwork: String? = null, val description: String = "", val count: Int = 0, val extra: com.google.gson.JsonElement? = null)
 data class AlbumPage(val album: Album, val items: List<Song>, val hasMore: Boolean, val albums: List<Album> = emptyList())
