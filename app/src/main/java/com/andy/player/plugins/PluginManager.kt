@@ -447,9 +447,9 @@ class PluginManager(private val context: Context, val httpClient: OkHttpClient, 
     companion object {
         private val DEFAULT_LYRICS_ORDER = listOf("mm.lyrics.netease", "mm.lyrics.qq", "mm.lyrics.kuwo", "mm.lyrics.lrclib")
         private val BUILTINS = listOf(
-            "mm.bilibili" to "bilibili.js", "mm.netease" to "netease.js", "mm.radio-cn" to "radio-cn.js",
-            "mm.audius" to "audius.js", "mm.invidious" to "invidious.js", "mm.navidrome" to "navidrome.js",
-            "mm.qqmusic" to "qqmusic.js", "mm.kugou" to "kugou.js", "mm.kuwo" to "kuwo.js", "mm.radio-browser" to "radio-browser.js",
+            "mm.bilibili" to "bilibili.js", "mm.music.netease" to "music-netease.js", "mm.music.radio-cn" to "music-radio-cn.js",
+            "mm.music.audius" to "music-audius.js", "mm.music.invidious" to "music-invidious.js", "mm.music.navidrome" to "music-navidrome.js",
+            "mm.music.qqmusic" to "music-qqmusic.js", "mm.music.kugou" to "music-kugou.js", "mm.music.kuwo" to "music-kuwo.js", "mm.music.radio-browser" to "music-radio-browser.js",
             "mm.lyrics.netease" to "lyrics-netease.js", "mm.lyrics.qq" to "lyrics-qq.js", "mm.lyrics.kuwo" to "lyrics-kuwo.js", "mm.lyrics.lrclib" to "lrclib.js",
         )
         /** Newline-separated paste → trimmed, non-blank, deduplicated URL list (order preserved). */

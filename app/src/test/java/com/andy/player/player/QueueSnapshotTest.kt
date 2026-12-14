@@ -6,7 +6,7 @@ import org.junit.Test
 
 class QueueSnapshotTest {
     @Test fun liveQueueKeepsItemAndModesButNeverRestoresElapsedPosition() {
-        val station = local.copy(id = "radio", isOnline = true, pluginId = "mm.radio-cn", sourceJson = """{"id":"qt:339","title":"电台","live":true,"extra":{"source":"qt","stationId":"339"}}""")
+        val station = local.copy(id = "radio", isOnline = true, pluginId = "mm.music.radio-cn", sourceJson = """{"id":"qt:339","title":"电台","live":true,"extra":{"source":"qt","stationId":"339"}}""")
         val snapshot = QueueSnapshot(listOf(station, online), 0, 123456, true, listOf(1, 0), 2)
         val restored = QueueSnapshot.decode(snapshot.encode())
         assertEquals(0L, restored.positionMs)

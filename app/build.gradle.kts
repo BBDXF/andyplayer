@@ -62,8 +62,8 @@ android {
 // private repo only keeps the example plugins. Offline builds reuse an existing copy.
 val mmPlayerPluginsUrl = "https://github.com/BBDXF/mmplayer/archive/refs/heads/dev-plugin.zip"
 val nonExamplePlugins = listOf(
-    "bilibili.js", "netease.js", "radio-cn.js",
-    "audius.js", "invidious.js", "navidrome.js", "qqmusic.js", "kugou.js", "kuwo.js", "radio-browser.js",
+    "bilibili.js", "music-netease.js", "music-radio-cn.js",
+    "music-audius.js", "music-invidious.js", "music-navidrome.js", "music-qqmusic.js", "music-kugou.js", "music-kuwo.js", "music-radio-browser.js",
     "lyrics-netease.js", "lyrics-qq.js", "lyrics-kuwo.js", "lrclib.js",
 )
 

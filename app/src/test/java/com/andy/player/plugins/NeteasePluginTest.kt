@@ -6,9 +6,9 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NeteasePluginTest {
-    private fun js(code: String, fixture: String = "") = PluginScriptHarness.evaluate("netease.js", code, fixture)
+    private fun js(code: String, fixture: String = "") = PluginScriptHarness.evaluate("music-netease.js", code, fixture)
     @Test fun mapsCurrentAndLegacySongFields() {
-        val song = PluginJson.song("mm.netease", JsonParser.parseString(js("JSON.stringify(neSong({id:123,name:'歌曲',ar:[{name:'甲'},{name:'乙'}],al:{id:4,name:'专辑',picUrl:'https://cover.example/a.jpg'},dt:123456,fee:8}))")).asJsonObject)
+        val song = PluginJson.song("mm.music.netease", JsonParser.parseString(js("JSON.stringify(neSong({id:123,name:'歌曲',ar:[{name:'甲'},{name:'乙'}],al:{id:4,name:'专辑',picUrl:'https://cover.example/a.jpg'},dt:123456,fee:8}))")).asJsonObject)
         assertEquals("甲/乙", song.artist)
         assertEquals(123456L, song.durationMs)
         assertEquals("album:4", PluginJson.albumRef(song)!!.id)
@@ -33,13 +33,13 @@ class NeteasePluginTest {
               throw new Error('unexpected fixture');
             };
         """.trimIndent()
-        val first = PluginJson.albumPage("mm.netease", js("JSON.stringify(plugin.getAlbumInfo({extra:{kind:'playlist',id:'9'}},1))", fixture))
+        val first = PluginJson.albumPage("mm.music.netease", js("JSON.stringify(plugin.getAlbumInfo({extra:{kind:'playlist',id:'9'}},1))", fixture))
         assertEquals(100, first.items.size)
         assertEquals("歌曲101", first.items.first().title)
         assertEquals("歌曲2", first.items.last().title)
         assertTrue(first.hasMore)
         assertEquals(101, first.album.count)
-        val second = PluginJson.albumPage("mm.netease", js("JSON.stringify(plugin.getAlbumInfo({extra:{kind:'playlist',id:'9'}},2))", fixture))
+        val second = PluginJson.albumPage("mm.music.netease", js("JSON.stringify(plugin.getAlbumInfo({extra:{kind:'playlist',id:'9'}},2))", fixture))
         assertEquals("歌曲1", second.items.single().title)
         assertFalse(second.hasMore)
     }
@@ -48,7 +48,7 @@ class NeteasePluginTest {
             http.get=function(){return response({code:200,result:[{id:7,name:'推荐歌单',picUrl:'https://cover.example/7',trackCount:42}]});};
             http.post=function(url,body){if(form(body).type!=='1000')throw new Error('wrong type');return response({code:200,result:{playlists:[{id:9,name:'搜索歌单',trackCount:5}],playlistCount:31}});};
         """.trimIndent()
-        val recommended = PluginJson.page("mm.netease", js("JSON.stringify(plugin.recommend(1,'personalized'))", fixture))
+        val recommended = PluginJson.page("mm.music.netease", js("JSON.stringify(plugin.recommend(1,'personalized'))", fixture))
         assertTrue(recommended.items.isEmpty())
         assertEquals("推荐歌单", recommended.albums.single().title)
         assertEquals(42, recommended.albums.single().count)

@@ -24,7 +24,7 @@ class PluginAuthScriptTest {
         assertFalse(value.getAsJsonObject("cdn").has("Cookie"))
     }
     @Test fun neteaseEnvCookieEnablesDailyAndUserPlaylists() {
-        val result = PluginScriptHarness.evaluate("netease.js", "JSON.stringify({categories:plugin.getRecommendCategories(),user:plugin.getUserInfo(),daily:plugin.recommend(1,'daily'),mine:plugin.recommend(1,'my_playlists')})", """
+        val result = PluginScriptHarness.evaluate("music-netease.js", "JSON.stringify({categories:plugin.getRecommendCategories(),user:plugin.getUserInfo(),daily:plugin.recommend(1,'daily'),mine:plugin.recommend(1,'my_playlists')})", """
             envData.cookie='MUSIC_U=music-secret; __csrf=csrf-secret; os=custom';
             http.get=function(url,headers){
               if(headers.Cookie.indexOf('MUSIC_U=music-secret')<0 || headers.Cookie.indexOf('os=custom')<0 || headers.Cookie.indexOf('appver=2.9.7')<0)throw new Error('cookie merge');
@@ -41,7 +41,7 @@ class PluginAuthScriptTest {
         assertEquals("我的歌单", obj.getAsJsonObject("mine").getAsJsonArray("albums").single().asJsonObject.get("title").asString)
     }
     @Test fun configHookAndLiveEnvClearLoginWithoutRestart() {
-        val result = PluginScriptHarness.evaluate("netease.js", """
+        val result = PluginScriptHarness.evaluate("music-netease.js", """
             plugin.getUserInfo();envData={};plugin.onConfigChanged();
             JSON.stringify({info:plugin.getUserInfo(),categories:plugin.getRecommendCategories(),env:env.getAll()});
         """.trimIndent(), """
